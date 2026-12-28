@@ -1,14 +1,14 @@
-import { Tennis, WINDOW, type Body, type Side, type TennisEvent } from '../sports/tennis-rules'
+import { SWAP, Tennis, WINDOW, type Body, type Side, type TennisEvent } from '../sports/tennis-rules'
 import { Quaternion } from 'three'
 import { sfx } from '../sound'
-import { clamp, ease, type P3 } from './build'
+import { clamp, ease, lerp, type P3 } from './build'
 import { POSE, LOCALS, Person, lookOf, bob, clap, clip, forehand, jump, pump, serving, tweak, type Face, type Pose } from './person'
 import { any, esc, type Ctx, type Cue, type Rank, type Sport } from './sport'
 
 const ABOUT = new Quaternion(0, 1, 0, 0) // facing the other way
 const word = (e: number) => Math.abs(e) < 45 ? 'Perfect!' : Math.abs(e) < 110 ? e < 0 ? 'Bit early' : 'Bit late' : e < 0 ? 'Early' : 'Late'
 export class TennisView implements Sport {
-  private G: Tennis; private bodies = new Map<Body, Person>(); private extra: Person[] = []; private names = new Map<Body, { name: string; color: string }>(); private two = false; private pointT = -1e9; private hitT = 0; private won: Side = 1; private lent = new Set<string>(); private met = new Map<Body, { from: number; at: number; p: P3 | null }>()
+  private G: Tennis; private bodies = new Map<Body, Person>(); private extra: Person[] = []; private names = new Map<Body, { name: string; color: string }>(); private two = false; private pointT = -1e9; private hitT = 0; private won: Side = 1; private lent = new Set<string>(); private off: { id: string; x: number; z: number; at: number } | null = null; private swapped = ''; private nudges = 0; private first = 0; private met = new Map<Body, { from: number; at: number; p: P3 | null }>()
   constructor(private x: Ctx, t: number) {
     const S = x.stage, bodies = Tennis.teams(x.people.map(p => p.id), x.versus), seen = new Set<string>(); let l = 2; S.yard.use('tennis'); this.two = ([1, -1] as Side[]).every(s => bodies.some(b => b.side === s && b.owner)); S.split(this.two ? 2 : 1);
     for (const b of bodies) {
@@ -16,40 +16,48 @@ export class TennisView implements Sport {
       else { const n = l++ % 4; this.names.set(b, LOCALS[n]); this.bodies.set(b, x.local(n)) }
     }
     for (const p of this.bodies.values()) { p.show(true); p.hold('racket') }
-    this.G = new Tennis(bodies, x.timing, x.quick ? 1 : 2, e => this.on(e), t); for (const s of [1, -1]) S.shot([6 * s, 4, 14 * s], [0, 1, 0], 40, 0, this.half(s as Side))
+    this.G = new Tennis(bodies, x.timing, x.quick ? 1 : 2, e => this.on(e), t, undefined, Tennis.bench(x.people.map(p => p.id), x.versus)); this.first = t + 3000; for (const s of [1, -1]) S.shot([6 * s, 4, 14 * s], [0, 1, 0], 40, 0, this.half(s as Side))
   }
   /** from the net, back at whoever was behind it */
   private cheer(s: Side, fov: number, v: number) { const p = this.G.team(s).find(b => !b.net)!; this.x.stage.shot([p.x * .7 + 1.5 * s, 2.1, p.z - 5.6 * s], [p.x, 1.85, p.z], fov, 700, v) }
   /** whose part of the screen a side of the net plays in */
   private half(s: Side) { return this.two && s < 0 ? 1 : 0 }
   get over() { return this.G.phase === 'over' }
-  actor(phone: string) { return this.x.people.find(p => p.phone === phone && this.G.bodies.some(b => b.owner === p.id || this.lent.has(p.id)))?.id ?? null }
+  actor(phone: string) { return this.x.people.find(p => p.phone === phone)?.id ?? null }
   swing(id: string, T: number, n: number, t: number) { this.G.swing(id, T, n, t) }
   confirm(id: string, n: number, T: number, power: number, rise: number) { this.G.confirm(id, n, T, power, rise) }
   press(id: string, _T: number, t: number) { this.G.press(id, t) }
   cue(id: string): Cue {
     const G = this.G, s = G.server, k = `${G.score[1]}-${G.score[-1]}-${G.games[1]}-${G.games[-1]}`
-    if (G.phase === 'serve' && s.owner === id) return { quit: true, mode: 'swing', big: 'Your serve', sub: 'Press to toss it up, swing when it goes green', buzz: 35, key: 's' + k }
+    if (G.bench.includes(id)) return { quit: true, mode: 'tap', big: G.swapIn ? 'Catch your breath' : 'You’re on!', sub: G.swapIn === 0 ? 'Get your racket ready' : G.swapIn === 1 ? 'You’re on after this point' : `You’re on in ${G.swapIn} points`, buzz: G.swapIn ? undefined : [40, 60, 40], key: 'b' + G.swapIn }
+    if (G.phase === 'serve' && s.owner === id) return { quit: true, mode: 'swing', big: 'Your serve', sub: this.nudges ? 'Press to toss it up and swing, or it’ll be served for you' : 'Press to toss it up, swing when it goes green', buzz: 35, key: 's' + k + this.nudges }
     return { quit: true, mode: 'swing', big: G.phase === 'serve' ? `${this.names.get(s)!.name} to serve` : 'Eyes up', sub: 'Swing when the ball goes green. Early goes left, late goes right.', key: 'r' + k }
   }
   private team(s: Side) { return [...new Set(this.G.team(s).map(b => this.names.get(b)!.name))].join(' + ') }
+  /** with whoever's sitting out */
+  private all(s: Side) { return s > 0 && this.G.bench.length ? this.x.people.map(p => p.name).join(' + ') : this.team(s) }
   private human(s: Side) { return this.G.team(s).some(b => b.owner) }
   private on(e: TennisEvent) {
     const x = this.x, S = x.stage, t = performance.now(), G = this.G
-    if (e.type === 'toss') sfx.whoosh(.1)
+    if (e.type === 'toss') { sfx.whoosh(.1); this.nudges = 0 }
+    if (e.type === 'remind') { this.nudges++; sfx.tick(); x.say('', `${this.names.get(e.b)!.name}, press your phone, then swing to serve`, 5500, this.two ? this.half(e.b.side) : -1) }
+    if (e.type === 'swap') { const w = x.people.find(p => p.id === e.on)!, o = x.people.find(p => p.id === e.off)!; this.off = { id: o.id, x: x.body(o.id).g.position.x, z: x.body(o.id).g.position.z, at: t }; this.names.set(e.b, w); this.bodies.set(e.b, x.body(w.id)); this.swapped = `${w.name} is on, ${o.name} takes a break`; x.reply(w.id, { hit: true, say: 'You’re on!', buzz: [40, 60, 40] }) }
     if (e.type === 'hit') { this.hitT = t
       const p = G.ball(t); sfx.hit(e.power); S.pow(p, .22 + e.q * .2 + (e.fast ? .2 : 0)); if (e.fast) { S.shake(.09, this.half(e.b.side)); S.zoom(3, this.half(e.b.side)); sfx.crack(.8) } if (e.q > .8) S.burst(p, { n: 9, colors: ['#fffbe0', '#e3ee4a'], speed: 2.4, up: 1.2, size: .06, life: 260 })
-      const w = e.serve ? e.fast ? 'Power serve!' : 'Good serve' : e.lob ? 'Lob' : e.volley && Math.abs(e.e) < 110 ? 'Volley!' : word(e.e); if (e.b.owner) { x.tip(w, [e.b.x, 2.4, e.b.z], Math.abs(e.e) < 45 || e.fast ? '#ffe08a' : undefined, this.half(e.b.side)); x.reply(e.b.owner, { hit: true, power: e.power, say: w, buzz: e.q > .8 ? 55 : 30 }); x.log({ hit: { id: e.b.owner, n: e.n, e: Math.round(e.e), power: +e.power.toFixed(2), bias: Math.round(x.timing.bias(e.b.owner)), serve: e.serve } }) } else if (e.fast) x.tip('Power serve!', [e.b.x, 2.4, e.b.z])
+      const w = e.auto ? 'Served for you' : e.serve ? e.fast ? 'Power serve!' : 'Good serve' : e.lob ? 'Lob' : e.volley && Math.abs(e.e) < 110 ? 'Volley!' : word(e.e); if (e.b.owner) { x.tip(w, [e.b.x, 2.4, e.b.z], Math.abs(e.e) < 45 || e.fast ? '#ffe08a' : undefined, this.half(e.b.side)); x.reply(e.b.owner, { hit: true, power: e.power, say: w, buzz: e.q > .8 ? 55 : 30 }); x.log({ hit: { id: e.b.owner, n: e.n, e: Math.round(e.e), power: +e.power.toFixed(2), bias: Math.round(x.timing.bias(e.b.owner)), serve: e.serve } }) } else if (e.fast) x.tip('Power serve!', [e.b.x, 2.4, e.b.z])
     }
-    if (e.type === 'whiff' && e.b.owner) { const w = e.e < 0 ? 'Too early' : 'Too late'; sfx.whoosh(.7); x.tip(w, [e.b.x, 2.4, e.b.z], '', this.half(e.b.side)); x.reply(e.b.owner, { hit: false, say: w }); x.log({ whiff: { id: e.b.owner, n: e.n, e: Math.round(e.e) } }) }
+    if (e.type === 'whiff' && e.b.owner) { const w = e.out ? 'Out of reach' : e.e < 0 ? 'Too early' : 'Too late'; sfx.whoosh(.7); x.tip(w, [e.b.x, 2.4, e.b.z], '', this.half(e.b.side)); x.reply(e.b.owner, { hit: false, say: w }); x.log({ whiff: { id: e.b.owner, n: e.n, e: Math.round(e.e) } }) }
     if (e.type === 'bounce') { sfx.bounce(); S.dust(e.p, 6) }
-    if (e.type === 'point') { this.pointT = t; this.won = e.side; const h = this.human(e.side); h ? sfx.point() : sfx.lose(); if (e.rally > 6) sfx.crowd(); if (e.call || e.rally > 9) x.say(e.call, e.rally > 9 ? `${e.rally} shot rally!` : any(['', '', 'Too good', 'Well played']), 1500); for (const p of x.people) { const mine = G.team(e.side).some(b => b.owner === p.id); x.reply(p.id, { hit: mine, snd: 'point', buzz: mine ? [30, 40, 60] : 20, say: mine ? 'Your point' : undefined }) } x.log({ point: { side: e.side, rally: e.rally } }) }
-    if (e.type === 'game' || e.type === 'match') { const h = this.human(e.side); h ? sfx.cheer() : sfx.crowd(); if (h) S.confetti([0, 4, e.side * 4], 110, 7); x.say(e.type === 'match' ? 'Game, set and match' : 'Game!', this.team(e.side), 2900) }
-    if (e.type === 'serve') queueMicrotask(() => { const n = this.names.get(e.b)!.name; if (!e.call) this.x.say('', `${n} to serve`, 1500) })
+    if (e.type === 'point') { this.pointT = t; this.won = e.side; const h = this.human(e.side); h ? sfx.point() : sfx.lose(); if (e.rally > 6) sfx.crowd(); if (e.call || e.rally > 9) x.say(e.call, e.rally > 9 ? `${e.rally} shot rally!` : e.good ? any(['Winner!', 'Too good', 'What a shot']) : '', 1500); for (const p of x.people) { const mine = G.team(e.side).some(b => b.owner === p.id) || e.side > 0 && G.bench.includes(p.id); x.reply(p.id, { hit: mine, snd: 'point', buzz: mine ? [30, 40, 60] : 20, say: mine ? 'Your point' : undefined }) } x.log({ point: { side: e.side, rally: e.rally } }) }
+    if (e.type === 'game' || e.type === 'match') { const h = this.human(e.side); h ? sfx.cheer() : sfx.crowd(); if (h) S.confetti([0, 4, e.side * 4], 110, 7); x.say(e.type === 'match' ? 'Game, set and match' : 'Game!', this.all(e.side), 2900) }
+    if (e.type === 'serve') queueMicrotask(() => { // three or four people are told who's with whom before anything else
+      const x = this.x, n = `${this.names.get(e.b)!.name} to serve`; if (this.first && x.people.length > 2) x.say('', this.G.bench.length ? `Two at a time. ${x.people.find(p => p.id === this.G.bench[0])!.name} swaps in after ${SWAP} points.` : `${this.team(1)} against ${this.team(-1)}`, 2900)
+      else if (this.swapped || !e.call) x.say('', this.swapped || n, this.swapped ? 2400 : 1500); this.swapped = ''
+    })
   }
 
   tick(t: number, dt: number) {
-    const G = this.G, x = this.x, S = x.stage; for (const p of x.people) { const a = x.away(p.id); if (a !== this.lent.has(p.id)) { a ? this.lent.add(p.id) : this.lent.delete(p.id); G.lend(p.id, a, t) } } G.tick(t)
+    const G = this.G, x = this.x, S = x.stage; for (const p of x.people) { const a = x.away(p.id); if (a !== this.lent.has(p.id)) { a ? this.lent.add(p.id) : this.lent.delete(p.id); G.lend(p.id, a, t) } } G.tick(t); if (this.first && t > this.first) { this.first = 0; if (x.people.length > 2 && G.phase === 'serve' && !G.tossAt) x.say('', `${this.names.get(G.server)!.name} to serve`, 1500) }
     const bl: P3 = G.ball(t), pend = G.pend
     for (const [b, p] of this.bodies) {
       let m = this.met.get(b); if (!m || m.from !== b.swingAt) this.met.set(b, m = { from: b.swingAt, at: b.swingAt + 80, p: null }); if (pend?.b === b && b.swingAt > 0) { m.at = pend.at; m.p = pend.p } // 0 is the moment racket meets ball
@@ -64,21 +72,23 @@ export class TennisView implements Sport {
       else if (b.owner && (b.side === 1 || this.two) && (serving_ || G.phase === 'serve')) { live = x.live(b.owner); if (live) { if (b.side < 0) live.premultiply(ABOUT); pose = bob(POSE.stand, t); act = 'live' } }
       p.set({ x: b.x, z: b.z, yaw, pose, dt, snap, live, act, carry, look, face: F, hit }); if (act.startsWith('hit') && u < 130) S.streak(p.tip(.3), p.tip(.7))
     }
-    x.people.filter(p => !G.bodies.some(b => b.owner === p.id) && !this.lent.has(p.id)).forEach((p, i) => { const b = x.body(p.id); b.show(true); b.hold('racket'); b.set({ x: 5.5 + i * .9, z: 1, yaw: -1.4, pose: bob(POSE.hips, t), dt }) })
+    for (const id of G.bench) { const b = x.body(id), o = this.off?.id === id ? this.off : null, k = o ? ease(clamp((t - o.at) / 1300, 0, 1)) : 1, go = k < 1; b.show(true); b.hold('racket'); b.set({ x: lerp(o?.x ?? 5.5, 5.5, k), z: lerp(o?.z ?? 1, 1, k), yaw: go ? 1.4 : -1.4, pose: go ? bob(POSE.ready, t) : t - this.pointT < 1200 && this.won > 0 ? clap(t) : bob(POSE.hips, t), dt, act: go ? 'off' : 'bench', look: go ? null : bl }) }
     const used = new Set(this.bodies.values()); for (let i = 0; i < 4; i++) { const l = x.local(i), on = used.has(l); if (on) continue; const watch = i === 0 || i === 1; l.show(watch); if (watch) { const px = i ? 5.6 : -5.6, w = t - this.pointT < 1200; l.hold('none'); l.set({ x: px, z: i ? -1.4 : -2, yaw: px > 0 ? -1.2 : 1.2, pose: w ? clap(t + i * 60) : bob(i ? POSE.hips : POSE.rest, t + i * 300), dt, act: w ? 'yay' : 'idle', snap: w, face: w ? 'smile' : 'calm', look: bl }) } }
     const b = bl; S.ball(b, 'tennis', G.phase !== 'serve')
     // ---- when it counts: a circle that goes green at the top of the toss, and a strip of court for the ball to land in
-    const c = G.contacts.find(c => c.b.owner && t < c.t + WINDOW.late * G.tight), on = x.guides, sv = G.server; S.guideIn = this.two ? this.half(G.phase === 'serve' ? sv.side : c?.b.side ?? 1) : -1
+    const c = G.contacts.find(c => c.b.owner && !c.out && t < c.t + WINDOW.late * c.w), on = x.guides, sv = G.server; S.guideIn = this.two ? this.half(G.phase === 'serve' ? sv.side : c?.b.side ?? 1) : -1
     if (on && G.phase === 'serve' && sv.owner && G.tossAt && sv.swingAt < G.tossAt) { const u = t - G.tossAt - WINDOW.top; S.ring([sv.x + sv.side * .3, 2.3, sv.z - sv.side * .4], (u + WINDOW.top) / (WINDOW.top - 150), Math.abs(u) < 150, .3) } else S.ring(null)
-    if (on && G.phase === 'rally' && c && !pend) { const a = G.at(c.t - WINDOW.early * G.tight), z = G.at(c.t + WINDOW.late * G.tight * .6), k = c.t - t; S.zone([a[0], 0, a[2]], [z[0], 0, z[2]], k < WINDOW.early * G.tight, .9 * clamp((t - this.hitT) / 200, 0, 1), 2, clamp(1 - (k - WINDOW.early * G.tight) / 450, 0, 1)) } else S.zone(null)
+    if (on && G.phase === 'rally' && c && !pend) { const a = G.at(c.t - WINDOW.early * c.w), z = G.at(c.t + WINDOW.late * c.w * .6), k = c.t - t; S.zone([a[0], 0, a[2]], [z[0], 0, z[2]], k < WINDOW.early * c.w, .9 * clamp((t - this.hitT) / 200, 0, 1), 2, clamp(1 - (k - WINDOW.early * c.w) / 450, 0, 1)) } else S.zone(null)
     if (this.two) for (const s of [1, -1] as Side[]) { // each from behind their own players, following the one who's about to hit
       const v = this.half(s), T = G.team(s), me = (due => due?.b.side === s ? due.b : null)(G.contacts.at(-1)) ?? (G.server.side === s && G.phase === 'serve' ? G.server : T.find(p => !p.net)!), a = me.gx * .78 + b[0] * .1
       if (this.over) this.cheer(s, 50, v); else S.shot([a, 5, 14.6 * s], [a * .8 + b[0] * .1, .75, -1.6 * s], 43, 520, v)
     } else if (this.over) this.cheer(this.won, 40, 0)
-    else S.shot([b[0] * .12, 4.7, 13.4], [b[0] * .16, .6, -.4], 37.5, 500)
+    else { // and a step sideways when a wide ball would take whoever hits it out of the picture
+      const d = G.contacts.at(-1)?.b, w = d?.owner && G.phase === 'rally' ? Math.sign(d.gx) * Math.max(0, Math.abs(d.gx) - 2.6) * .6 : 0; S.shot([b[0] * .12 + w, 4.7, 13.4], [b[0] * .16 + w, .6, -.4], 37.5, 500)
+    }
   }
   hud() { const G = this.G, G2 = G.toWin > 1; return `<section class="tennis">${([1, -1] as Side[]).map(s => `<div style="--c:${G.team(s).some(b => b.owner) ? this.names.get(G.team(s)[0])!.color : '#5d6470'}" class="${G.server.side === s ? 'serving' : ''}"><span>${esc(this.team(s))}</span>${G2 ? `<b>${G.games[s]}</b>` : ''}<b>${G.label(s)}</b></div>`).join('')}</section>` }
-  ranks(): Rank[] { const G = this.G; return ([1, -1] as Side[]).sort((a, b) => G.games[b] - G.games[a]).map(s => ({ id: G.team(s).find(b => b.owner)?.owner ?? null, name: this.team(s), color: this.names.get(G.team(s)[0])!.color, score: G.toWin > 1 ? String(G.games[s]) : G.label(s) === '40' && G.games[s] ? 'Won' : G.games[s] ? 'Won' : G.label(s), won: s === this.won })) }
-  headline() { return `${this.team(this.won)} win${this.team(this.won).includes('+') ? '' : 's'}${this.G.best > 8 ? `, longest rally ${this.G.best}` : ''}` }
+  ranks(): Rank[] { const G = this.G; return ([1, -1] as Side[]).sort((a, b) => G.games[b] - G.games[a]).map(s => ({ id: G.team(s).find(b => b.owner)?.owner ?? null, name: this.all(s), color: this.names.get(G.team(s)[0])!.color, score: G.toWin > 1 ? String(G.games[s]) : G.label(s) === '40' && G.games[s] ? 'Won' : G.games[s] ? 'Won' : G.label(s), won: s === this.won })) }
+  headline() { return `${this.all(this.won)} win${this.all(this.won).includes('+') ? '' : 's'}${this.G.best > 8 ? `, longest rally ${this.G.best}` : ''}` }
   dispose() { for (const p of this.extra) p.remove(); this.x.stage.ball(null); this.x.stage.ring(null); this.x.stage.zone(null); this.x.stage.guideIn = -1 }
 }
