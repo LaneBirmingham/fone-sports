@@ -17,7 +17,7 @@ try {
     // ---- the lobby works from the phone alone
     await phones[1].tap('#choices .len'); await until(tv, () => /10 frames/.test(document.querySelector('[data-g=bowling] span').textContent)); await phones[1].tap('#choices .bowling'); await until(tv, () => fs.mode === 'intro' && fs.game === 'bowling'); await sleep(950); await R.press(phones[0]); await sleep(500); assert.equal(await tv.evaluate(() => fs.mode), 'intro'); /* a stray thumb doesn't skip the clips */ await phones[0].tap('#choices .go'); await until(tv, () => fs.mode === 'play'); await phones[0].tap('#quit'); await phones[0].tap('#quit'); await until(tv, () => fs.mode === 'lobby'); res.menus = true
   } else {
-    await key({ cricket: '1', bowling: '2', tennis: '3', golf: '4', crokinole: '5' }[PART]); await sleep(300); await key('s'); await until(tv, () => fs.mode === 'play')
+    await key({ cricket: '1', bowling: '2', tennis: '3', golf: '4', crokinole: '5' }[PART]); await until(tv, () => fs.mode === 'intro'); await key('s'); await until(tv, () => fs.mode === 'play')
     if (PART === 'cricket') {
       const seen = new Set(); await R.play(74000, { spread: 55, async seen(s) { seen.add(s.phase) } }); res.phases = [...seen]; res.fps = await fps(); const r = rec(); res.balls = r.filter(l => l.ball).map(l => l.ball.how); res.shots = r.filter(l => l.shot).map(l => l.shot.e); res.bowled = r.filter(l => l.ball?.bowl).length; assert(res.balls.length >= 6 && res.shots.length >= 3 && res.bowled === res.balls.length, 'not enough cricket'); assert(res.shots.every(e => Math.abs(e) < 170), 'swing timing is off')
     }

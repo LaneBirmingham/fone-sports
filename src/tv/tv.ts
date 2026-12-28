@@ -119,12 +119,13 @@ function msg(id: string, m: Msg) {
 const who = (ph: string) => view?.actor(ph) ?? null
 function choose(p: Phone, c: string) {
   if (mode === 'play') { if (c === 'quit') lobby(); else { const w = who(p.id); if (w) view!.pick?.(w, c) } p.sent = ''; return }
-  if (c in GAMES) intro(c as Game); else if (c === 'len') quick = !quick; else if (c === 'vs') versus = !versus; else if (c === 'tog') together = keep('fs-together', !together); else if (c === 'guides') guides = keep('fs-guides', !guides); else if (c === 'again') intro(game); else if (c === 'lobby' || c === 'quit') lobby(); else if (c === 'go') press(c); else if (/^(next|back):\d+$/.test(c)) press(c.slice(0, 4), +c.slice(5))
+  if (mode === 'intro') { const [k, n] = c.split(':'); if (c === 'quit') lobby(); else if (c === 'go' || (k === 'next' || k === 'back') && n) press(k, n ? +n : undefined); p.sent = ''; return } // a late tap on the menu before this one is no reason to start over
+  if (c in GAMES) intro(c as Game); else if (c === 'len') quick = !quick; else if (c === 'vs') versus = !versus; else if (c === 'tog') together = keep('fs-together', !together); else if (c === 'guides') guides = keep('fs-guides', !guides); else if (c === 'again') intro(game); else if (c === 'lobby' || c === 'quit') lobby()
   else if (c === 'mate' && people.length < 4) { add(p.id + '~' + Math.random().toString(36).slice(2, 5), p.id); sfx.join() } else if (c === 'solo') { for (const w of mine(p.id).slice(1)) drop(w.id) } p.sent = ''
 }
 function sweep() {
   const t = now(); if (mode !== 'play' && mode !== 'intro') for (const p of [...phones.values()]) if (!p.on && t - p.goneAt > 45000) forget(p.id) // the clips star whoever was here when they began, and wait as long as it takes
-  if ((mode === 'play' || mode === 'intro') && [...phones.values()].every(p => !p.on)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (audible()) $('wake').hidden = true
+  if ((mode === 'play' || mode === 'intro') && [...phones.values()].every(p => !p.on)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (mode === 'intro') how?.meet(active()); if (audible()) $('wake').hidden = true
 }
 
 /* ---------- moving between screens ---------- */
@@ -141,7 +142,7 @@ function intro(g: Game) {
 }
 async function toIntro(g: Game) {
   clear(); game = g; mode = 'intro'; stage.yard.use(g); for (const b of bodies.values()) b.show(false); $('intro').innerHTML = ''; sfx.go(); tune(); if (g === 'bowling') { stage.shot([4, 4, 9], [0, .6, -6], 40, 0); await loadPhysics(); if (mode !== 'intro' || game !== g || how) return }
-  const a = active(); if (!a.length) { lobby(); return } stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, new Set(a.map(p => p.phone)).size, $('intro'), GAMES[g].name, () => void begin())
+  const a = active(); if (!a.length) { lobby(); return } stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, $('intro'), GAMES[g].name, () => void begin())
 }
 /** Next, Back or Skip on the clips, from a phone or here. on: the section that was up when it was pressed. */
 function press(k: string, on?: number) { if (mode === 'intro' && how?.press(k, on)) sfx.tick() }
