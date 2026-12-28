@@ -4,7 +4,7 @@ import { Timing, lerp, clamp, meet, type P3 } from './timing.ts'
 export type Side = 1 | -1
 export type Body = { owner: string | null; side: Side; net: boolean; x: number; z: number; fx: number; fz: number; gx: number; gz: number; m0: number; m1: number; swingAt: number }
 type Seg = { t0: number; p: P3; v: P3; g: number }
-/** stretch: how good the ball is to get back, 0 easy to 1 only just; past 1 it's out of reach. w: how much of the usual window is left. */
+/** stretch: how good the ball is to get back, 0 easy to 1 only just; well past 1 it's out of reach. w: how much of the usual window there is, all of it for anybody who's there in good time. */
 type Contact = { b: Body; t: number; p: P3; stretch: number; w: number; out: boolean }
 type Pending = { b: Body; at: number; e: number; power: number; rise: number; sure: boolean; n: number; p: P3 }
 export type TennisEvent =
@@ -27,7 +27,7 @@ export class Tennis {
   score = { 1: 0, [-1]: 0 } as Record<Side, number>; games = { 1: 0, [-1]: 0 } as Record<Side, number>
   server!: Body; contacts: Contact[] = []; rally = 0; best = 0; tossAt = 0
   private segs: Seg[] = []; /** a swing on its way: at is when it meets the ball, at p */ pend: Pending | null = null; private until = 0; private bounced = false; private from: Side = 1; private served = 0
-  private bot: { b: Body; at: number; e: number; power: number; rise: number } | null = null; private serveBy = 0; private remindBy = 0; private auto = false; private played = 0; /** points each side gave away on an easy ball */ private slips = { 1: 0, [-1]: 0 } as Record<Side, number>; /** who's been on court longest comes off first */ private turn: string[]; private last = { 1: null, [-1]: null } as Record<Side, { x: number; power: number } | null>; /** the pace each side usually hits at */ private pace = { 1: .5, [-1]: .5 } as Record<Side, number>
+  private bot: { b: Body; at: number; e: number; power: number; rise: number } | null = null; private serveBy = 0; private remindBy = 0; private auto = false; private played = 0; private cheap: Side | null = null; /** how much a side is struggling: up with every easy ball swung at and lost, down with every one timed well */ private slips = { 1: 0, [-1]: 0 } as Record<Side, number>; /** who's been on court longest comes off first */ private turn: string[]; private last = { 1: null, [-1]: null } as Record<Side, { x: number; power: number } | null>; /** the pace each side usually hits at */ private pace = { 1: .5, [-1]: .5 } as Record<Side, number>
   bodies: Body[]; private emit: (e: TennisEvent) => void; private timing: Timing; private rnd: () => number; readonly toWin: number; bench: string[]
   constructor(bodies: Body[], timing: Timing, toWin: number, emit: (e: TennisEvent) => void, t: number, rnd = Math.random, bench: string[] = []) { this.bodies = bodies; this.timing = timing; this.toWin = toWin; this.emit = emit; this.rnd = rnd; this.bench = [...bench]; this.turn = [...new Set(bodies.flatMap(b => b.owner && bench.length ? [b.owner] : []))]; this.setup(t) }
   /** owners in joining order; versus splits people across the net. Four always play two against two, and versus only changes who's with whom. */
@@ -45,8 +45,8 @@ export class Tennis {
   moving(b: Body, t: number) { return t > b.m0 && t < b.m1 ? Math.hypot(b.gx - b.fx, b.gz - b.fz) / (b.m1 - b.m0) * 1000 : 0 }
   /** The longer a rally goes on, the quicker and wider the ball: 0 to 1. Whoever receives gets there half a step sooner, or serving would be an advantage. */
   private get heat() { return clamp((this.rally + this.rally % 2 / 3 - 6) / 14, 0, 1) }
-  /** How steady the locals are on this side of the net. They warm to a game as they fall behind, and go easy on somebody who's missing the easy ones. */
-  private level(b: Body) { const s = b.side, o = -s as Side; return this.lent.has(b) ? .6 : clamp(.9 - .15 * Math.max(0, 2 - this.played) + .09 * (this.score[o] - this.score[s]) + .1 * (this.games[o] - this.games[s]) - .045 * Math.min(4, this.slips[o]) ** 2, -.6, 1) }
+  /** How steady the locals are on this side of the net. They take a point or two to warm up, try harder as they fall behind, and go easy on somebody who struggles to time it. */
+  private level(b: Body) { const s = b.side, o = -s as Side; return this.lent.has(b) ? .6 : clamp(1.05 - .4 * Math.max(0, 2 - this.played) + .1 * (this.score[o] - this.score[s] + this.games[o] - this.games[s]) - .5 * Math.min(4, this.slips[o]), -.6, 1) }
 
   private setup(t: number) {
     this.phase = 'serve'; this.rally = 0; this.contacts = []; this.pend = null; this.segs = []; this.tossAt = 0; this.last = { 1: null, [-1]: null }
@@ -82,7 +82,10 @@ export class Tennis {
     for (const b of this.bodies) if (away && b.owner === id) { this.lent.set(b, id); b.owner = null; if (this.phase === 'serve' && b === this.server && !this.tossAt) this.await(t, 900) } else if (!away && this.lent.get(b) === id) { b.owner = id; this.lent.delete(b); if (b === this.server && this.phase === 'serve' && !this.tossAt) this.await(t) }
   }
   /** thumb down: the server tosses the ball up */
-  press(id: string, t: number) { if (this.phase === 'serve' && this.server.owner === id && !this.tossAt && !this.pend && t > this.server.m1) this.toss(t) }
+  press(id: string, t: number) {
+    if (this.phase !== 'serve' || this.server.owner !== id || this.pend) return
+    if (!this.tossAt) { if (t > this.server.m1) this.toss(t) } else if (this.auto) { this.auto = false; this.bot = null } // tossed for them just as they were about to: it's theirs
+  }
   private toss(t: number) { this.tossAt = t; this.serveBy = this.remindBy = 0; this.auto = false; this.emit({ type: 'toss', b: this.server }) }
 
   swing(id: string, T: number, n: number, t: number) {
@@ -92,7 +95,7 @@ export class Tennis {
     for (const b of mine) if (t - b.swingAt > 400) b.swingAt = t // both your players swing together
     if (this.phase !== 'rally' || this.pend) return
     const bias = this.timing.bias(id), c = this.contacts.filter(c => c.b.owner === id && !c.out && T - bias - c.t < LATE * c.w).sort((a, b) => Math.abs(T - bias - a.t) - Math.abs(T - bias - b.t))[0]
-    const any = c ?? this.contacts.filter(c => c.b.owner === id).at(-1); if (!any) return
+    const own = this.contacts.filter(c => c.b.owner === id), any = c ?? own.find(c => c.out && Math.abs(T - bias - c.t) < 150) ?? own.filter(c => !c.out).at(-1) ?? own.at(-1); if (!any) return
     if (any.out) { this.emit({ type: 'whiff', b: any.b, e: 0, n, out: true }); return } // nothing the swing could have done
     const raw = T - any.t, e = raw - bias; if (!this.up(any.b) || Math.abs(raw) < 200) this.timing.learn(id, raw)
     if (!c || e < -EARLY * c.w) { this.emit({ type: 'whiff', b: any.b, e, n, out: false }); return }
@@ -109,6 +112,7 @@ export class Tennis {
   }
 
   private launch(h: Pending, t: number) {
+    if (h.n && this.phase === 'rally' && Math.abs(h.e) < 60) this.slips[h.b.side] *= .8
     const { b } = h, s = b.side, o = -s as Side, serve = this.phase === 'serve', c = h.p, q = serve ? clamp(1 - Math.abs(h.e) / 300, 0, 1) : clamp(1 - Math.abs(h.e) / 260, 0, 1)
     const fast = serve && Math.abs(h.e) < 75, volley = !serve && this.up(b), lob = !serve && h.rise > .72 && h.power < .85, was = this.contacts.find(k => k.b === b)?.stretch ?? 0, heat = this.heat
     // a ball they only just got to comes back softer, and that's the chance to put it away
@@ -128,14 +132,14 @@ export class Tennis {
     const l = this.last[s], read = l ? clamp(1 - Math.abs(tx - l.x) / 2.4, 0, 1) * clamp(1 - Math.abs(power - l.power) / .5, 0, 1) : .3; if (!serve) this.last[s] = { x: tx, power }
     const used = serve ? 0 : clamp(1 - Math.abs(h.power - this.pace[s]) / .3, 0, 1) * 300 - 100; if (!serve) this.pace[s] += (h.power - this.pace[s]) * .3 // hit everything hard and they stand ready for it
     if (up && !serve && !lob) { const tv = Math.abs(o * (COURT.net - FRONT) - c[2]) / Math.abs(vz) * 1000, p = this.at(t + tv), off = p[0] - (up.gx + o * SIDE); if (Math.abs(off) < 1.5 && p[1] < 2.1 && tv > 380) { this.contacts.push({ b: up, t: t + tv, p, stretch: Math.abs(off) / 3 + .3 * heat, w: 1 - .35 * heat, out: false }); this.go(up, p[0] - o * SIDE, o * COURT.net, t + 90, tv * .75) } }
-    const gx = cx - o * SIDE, far = gx - deep.x, run = Math.abs(far) / ((total * .7 + used) / 1000), stretch = Math.max(0, (run - EASY) / (FLAT_OUT - EASY)) * (1.15 - .5 * read) + (fast ? .1 : lob ? .25 : .25 * clean), out = stretch > 1
+    const gx = cx - o * SIDE, far = gx - deep.x, run = Math.abs(far) / ((total * .7 + used) / 1000), stretch = Math.max(0, (run - EASY) / (FLAT_OUT - EASY)) * (1.15 - .5 * read) + (fast ? .1 : lob ? .25 : .25 * clean), cross = far * o < 0, out = stretch > 1.35 - .35 * heat && (!cross || Math.abs(far) > 4) // hardly ever early on, and never a ball that would go past close to them
     const kind = b.owner ? 0 : 1 - clamp(this.level(b), 0, 1) // a local who's going easy hits one that's easier to time
-    this.contacts.push({ b: deep, t: t + total, p: [cx, 1.05, cz], stretch, w: clamp(1 - .9 * (1 - .7 * kind) * stretch - .12 * heat + .3 * kind, .42, 1.25), out }); this.go(deep, out ? gx - Math.sign(far) * clamp(Math.abs(far) * .35, .9, 1.8) : gx, cz + o * FRONT, t + 130, total * .7)
+    this.contacts.push({ b: deep, t: t + total, p: [cx, 1.05, cz], stretch, w: clamp(1 - .3 * (1 - kind) * clamp((stretch - .4) / .6, 0, 1) - .35 * heat + .3 * kind, .5, 1.25), out }); this.go(deep, out ? gx - Math.sign(far) * (cross ? 2.9 : clamp(Math.abs(far) * .35, .9, 1.8)) : gx, cz + o * FRONT, t + 130, total * .7)
     if (up && !this.contacts.some(k => k.b === up)) this.go(up, cx > 0 ? -1.5 : 1.5, o * COURT.net, t + 150, 700)
     if (serve) this.go(b, lerp(-s * SIDE, b.x, .3), s * COURT.back, t + 300, 700); else if (!volley) this.go(b, lerp(-s * SIDE, b.x, .5), s * (COURT.back + .2), t + 260, 800)
     const k = this.contacts.length > 1 && !this.contacts[0].b.owner && this.rnd() < .45 ? this.contacts[0] : this.contacts.at(-1)!
     if (!k.b.owner && !k.out) { // the harder the ball is to reach, the more they miss
-      const L = this.level(k.b), miss = (lerp(.14, .008, L) + k.stretch * lerp(.4, .1, L)) * (1 - .7 * clamp(1 - this.rally / 8, 0, 1)), foe = this.team(s).find(m => !this.up(m)) ?? b, open = foe.gx + s * SIDE > 0 ? -1 : 1
+      const L = this.level(k.b), miss = (lerp(.14, .008, L) + k.stretch * lerp(.4, .04, L)) * (1 - .85 * clamp(1 - this.rally / 8, 0, 1)), foe = this.team(s).find(m => !this.up(m)) ?? b, open = foe.gx + s * SIDE > 0 ? -1 : 1
       const aim = this.rnd() < .31 + .49 * L ? open * o * Math.max(0, 10 + 124 * L) : 0 // into the space, once they mean it
       this.bot = { b: k.b, at: k.t - 85, e: this.rnd() < miss ? 999 : clamp(aim + (this.rnd() + this.rnd() - 1) * 130, -190, 190), power: Math.max(0, .05 + .38 * L) + this.rnd() * .5, rise: this.rnd() < .08 ? .9 : 0 }
     }
@@ -158,10 +162,10 @@ export class Tennis {
     if (this.segs[1] && !this.bounced && t >= this.segs[1].t0) { this.bounced = true; this.emit({ type: 'bounce', p: this.segs[1].p }) }
     // Wait a little past the window: a swing made in time may still be on its way.
     if (this.phase === 'rally' && !this.pend && t > this.contacts.at(-1)!.t + LATE * this.contacts.at(-1)!.w + Math.max(0, this.timing.bias(this.contacts.at(-1)!.b.owner)) + 60) this.point(-this.contacts.at(-1)!.b.side as Side, t)
-    if ((this.phase === 'point' || this.phase === 'game') && t > this.until) { if (this.phase === 'game') { this.score = { 1: 0, [-1]: 0 } as any; this.slips[1] /= 2; this.slips[-1] /= 2; this.from = -this.from as Side; if (this.from === 1) this.served++ } this.setup(t) }
+    if ((this.phase === 'point' || this.phase === 'game') && t > this.until) { const c = this.cheap; if (c && this.team(c).some(b => b.swingAt > this.segs[0].t0)) this.slips[c]++; /* not swinging at all is no reason to go easy */ if (this.phase === 'game') { this.score = { 1: 0, [-1]: 0 } as any; this.slips[1] /= 2; this.slips[-1] /= 2; this.from = -this.from as Side; if (this.from === 1) this.served++ } this.setup(t) }
   }
   private point(s: Side, t: number) {
-    const o = -s as Side, good = this.contacts.some(c => c.out || c.stretch > .5); this.score[s]++; this.played++; if (!good) this.slips[o]++; this.phase = 'point'; this.until = t + 1900
+    const o = -s as Side, good = this.contacts.some(c => c.out || c.stretch > .5); this.score[s]++; this.played++; this.cheap = good ? null : o; this.phase = 'point'; this.until = t + 1900
     if (this.score[s] >= 4 && this.score[s] - this.score[o] >= 2) {
       this.games[s]++; const over = this.games[s] >= this.toWin; this.phase = over ? 'over' : 'game'; this.until = t + 3400
       this.emit({ type: 'point', side: s, rally: this.rally, call: '', good }); this.emit({ type: over ? 'match' : 'game', side: s })

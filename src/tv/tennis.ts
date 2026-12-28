@@ -29,7 +29,7 @@ export class TennisView implements Sport {
   press(id: string, _T: number, t: number) { this.G.press(id, t) }
   cue(id: string): Cue {
     const G = this.G, s = G.server, k = `${G.score[1]}-${G.score[-1]}-${G.games[1]}-${G.games[-1]}`
-    if (G.bench.includes(id)) return { quit: true, mode: 'tap', big: G.swapIn ? 'Catch your breath' : 'You’re on!', sub: G.swapIn === 0 ? 'Get your racket ready' : G.swapIn === 1 ? 'You’re on after this point' : `You’re on in ${G.swapIn} points`, buzz: G.swapIn ? undefined : [40, 60, 40], key: 'b' + G.swapIn }
+    if (G.bench.includes(id) && !this.over) return { quit: true, mode: 'tap', big: G.swapIn ? 'Catch your breath' : 'You’re on!', sub: G.swapIn === 0 ? 'Get your racket ready' : G.swapIn === 1 ? 'You’re on after this point' : `You’re on in ${G.swapIn} points`, buzz: G.swapIn ? undefined : [40, 60, 40], key: 'b' + G.swapIn }
     if (G.phase === 'serve' && s.owner === id) return { quit: true, mode: 'swing', big: 'Your serve', sub: this.nudges ? 'Press to toss it up and swing, or it’ll be served for you' : 'Press to toss it up, swing when it goes green', buzz: 35, key: 's' + k + this.nudges }
     return { quit: true, mode: 'swing', big: G.phase === 'serve' ? `${this.names.get(s)!.name} to serve` : 'Eyes up', sub: 'Swing when the ball goes green. Early goes left, late goes right.', key: 'r' + k }
   }
