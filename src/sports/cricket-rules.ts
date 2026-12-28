@@ -20,7 +20,7 @@ export const PITCH = { bat: 5.1, bin: 6.4, crease: -4.3, release: -4.0 }
 /** how far from the perfect moment still counts: letting go, hitting, catching. A swing before SOON is a practice one. */
 export const WINDOW = { bowl: 234, bat: 225, tap: 190 }
 const SOON = 520, RUN = 1650, CONTACT: P3 = [.12, .74, PITCH.bat], CATCH = WINDOW.tap, LOCALS = ['Davo', 'Nan', 'Shaz', 'Uncle Baz']
-/** taps this long before a catch or less count as hammering */ const BUSY = 800
+/** taps this long before a catch or less count as hammering */ const BUSY = 1000
 /** who keeps missing gets longer to hit it: how much, after none, one, two and three misses */ const KIND = [1, 1, 1.35, 1.7]
 /** From a to b on foot, round the paddling pool unless that's where they're going. Gives the corner to run by. */
 const round = (ax: number, az: number, bx: number, bz: number): Spot | null => {
@@ -44,7 +44,7 @@ export class Cricket {
   /** the swing on its way: at is when it meets the ball, at p */ bat: { n: number; at: number; e: number; power: number; rise: number; sure: boolean; p: P3 } | null = null; private bot: { at: number; e: number; power: number; rise: number } | null = null; /** when a ball left alone reaches the bin */ binAt = 0; private resolved = false; private bounced = false; private rises = new Map<string, number[]>()
   /** people whose phone has gone, and the local each one's body is lent to until the ball after it's back */ private gone = new Set<string>(); subs = new Map<string, string>(); private recast = false; private auto = false
   /** somebody with a phone is bowling this one, not a local in their place */ get bowls() { return !!this.bowler && (!this.auto || !!this.arm) }
-  private misses = new Map<string, number>(); /** this ball: a swing came, or a movement too small to be one */ private heard = false; private weak = false; private smalls = 0
+  private misses = new Map<string, number>(); /** this ball: a swing came, or a movement too small to be one */ private heard = false; private weak = false; private waves = 0; private waveT = 0; private smalls = 0
   readonly balls: number; private people: { id: string; name: string; phone: string }[]; private timing: Timing; private emit: (e: CricketEvent) => void; private rnd: () => number
 
   constructor(people: { id: string; name: string; phone: string }[], balls: number, timing: Timing, emit: (e: CricketEvent) => void, t: number, rnd = Math.random) {
@@ -70,7 +70,7 @@ export class Cricket {
     const f = spots.map(([hx, hz], i) => { const p = i === 0 ? o.find(q => q.id === this.bowler) : rest[i - 1] ?? (o.length === 1 ? o[0] : o.length ? o[i % o.length] : undefined), own = !!p && (i === 0 || !!rest[i - 1]); return { owner: p?.id ?? null, own, name: own ? p!.name : names[i % names.length], hx, hz } })
     this.subs = new Map(); this.recast = false
     for (const id of [B.id, ...f.filter(q => q.own).map(q => q.owner)]) if (id && this.gone.has(id)) { // a local with nothing to do, or else one from the field
-      let n = names.find(n => !f.some(q => q.name === n) && ![...this.subs.values()].includes(n)); if (!n) { const k = [2, 3, 1].find(k => f[k] && !f[k].own && f[k].name !== 'Uncle Baz')!; n = f[k].name; f.splice(k, 1) }
+      let n = names.find(n => !f.some(q => q.name === n) && ![...this.subs.values()].includes(n)); if (!n) { const k = [2, 3, 1].find(k => f[k] && !f[k].own)!; n = f[k].name; f.splice(k, 1) }
       this.subs.set(id, n); for (const q of f) if (q.own && q.owner === id) q.name = n
     }
     this.fielders = f.map(({ owner, name, hx, hz }) => { const w = was.find(q => q.name === name), x = w?.x ?? hx, z = w?.z ?? hz; return { owner, name, hx, hz, x, z, job: w ? 'chase' : 'home', tx: hx, tz: hz, from: this.now, by: this.now + (w ? 1100 : 0), fx: x, fz: z, via: round(x, z, hx, hz) } })
@@ -115,10 +115,10 @@ export class Cricket {
     const c = this.chance; if (!c || c.f.owner !== id) return; const e = T - this.timing.bias(id) - c.t; if (e > -BUSY) c.taps++; if (c.tap === null || Math.abs(e) < Math.abs(c.tap)) c.tap = e
   }
   /** Hammering away always lands near the moment, so it has to land nearer. */
-  private get reach() { const n = this.chance!.taps; return n < 2 ? CATCH : n < 3 ? 130 : 130 / n }
+  private get reach() { const n = this.chance!.taps; return n < 2 ? CATCH : n < 3 ? 115 : 130 / n }
   get caughtIt() { const c = this.chance; return !!c && c.tap !== null && Math.abs(c.tap) <= this.reach }
-  /** a movement like a swing, but too small to be one */
-  small(id: string, T: number) { if (id === this.batter.id && !this.heard && (this.phase === 'flight' || this.phase === 'dead') && Math.abs(T - this.timing.bias(id) - this.tc) < 600) this.weak = true }
+  /** A movement like a swing, but too small to be one. Only near the ball is it a try, and who is walking about makes one after another. */
+  small(id: string, T: number) { if (id !== this.batter.id || this.phase !== 'flight' && this.phase !== 'dead') return; const e = T - this.timing.bias(id) - this.tc; if (T <= this.waveT || e > 400) return /* the same one can come by both routes */; this.waveT = T; this.waves++; if (Math.abs(e) < 350) this.weak = true }
 
   /* ---------- the delivery ---------- */
   private release(t: number) {
@@ -126,7 +126,7 @@ export class Cricket {
     let ball: Ball = bot ? (this.batter.faced < 2 ? 'quick' : (['quick', 'quick', 'spin', 'slow'] as Ball[])[Math.floor(this.rnd() * 4)]) : this.picks.get(this.bowler!) ?? 'quick'; const full = acc < .22
     this.ball = ball; this.last.push(ball); if (this.last.length > 3) this.last.shift()
     const total = full ? 1500 : ball === 'quick' ? lerp(1330, 900, p) : ball === 'spin' ? 1480 : 1690, off = (1 - acc) * (this.rnd() - .5) * 1.5, turn = ball === 'spin' && !full ? (this.rnd() < .5 ? -1 : 1) * lerp(.3, .75, acc) : 0
-    this.lx = clamp((this.rnd() - .5) * .5 + off, -1.15, 1.15); this.easy = (full ? 1.45 : ball === 'spin' ? .95 : 1) * KIND[this.misses.get(this.batter.id ?? '') ?? 0]
+    this.lx = clamp((this.rnd() - .5) * .5 + off, -1.15, 1.15); this.easy = Math.min(1.75, (full ? 1.45 : ball === 'spin' ? .95 : 1) * KIND[this.misses.get(this.batter.id ?? '') ?? 0])
     const h = full ? .85 : ball === 'quick' ? lerp(.62, .82, this.rnd()) : .66, a: P3 = [-.5, 2.1, PITCH.release], dz = PITCH.bat - a[2]
     if (full) this.segs = [this.arc(t, a, [this.lx, h, PITCH.bat], total, 2.35)]
     else { const k = ball === 'quick' ? .68 : .6, bx: P3 = [this.lx - turn, .07, a[2] + dz * k], T1 = total * k; this.segs = [this.arc(t, a, bx, T1, ball === 'quick' ? 2.0 : 2.6), this.arc(t + T1, bx, [this.lx, h, PITCH.bat], total - T1, h * .8)] }
@@ -244,7 +244,7 @@ export class Cricket {
   tick(t: number) {
     this.now = t; for (const f of this.fielders) { if (f.job !== 'home' && f.by > f.from) { const k = clamp((t - f.from) / (f.by - f.from), 0, 1); [f.x, f.z] = along(f.fx, f.fz, f.tx, f.tz, f.via, k); const wet = Math.hypot(f.x - YARD.pool.x, f.z - YARD.pool.z) < YARD.pool.r; if (wet && !f.wet) this.mark('wade', [f.x, .4, f.z], f.name); f.wet = wet } }
     const D = this.dog; if (D.chase) { const k = clamp((t - D.chase.t0) / (D.chase.t1 - D.chase.t0), 0, 1); [D.x, D.z] = along(D.chase.fx, D.chase.fz, D.chase.x, D.chase.z, D.chase.via, k) } if (this.carrier?.dog) { const a = (t - this.carrier.from) / 420; D.x = clamp(D.chase!.x + Math.sin(a * 2) * 2.2, -12, 12); D.z = clamp(D.chase!.z + (1 - Math.cos(a * 2)) * 1.6, -13, 9) }
-    if (this.phase === 'break' && t >= this.until) { this.phase = 'runup'; this.tr = t + RUN; this.arm = null; this.resolved = this.missed = this.heard = this.weak = false; this.bot = null; this.auto = !this.human(this.bowler); this.segs = []; this.emit({ type: 'runup' }) }
+    if (this.phase === 'break' && t >= this.until) { this.phase = 'runup'; this.tr = t + RUN; this.arm = null; this.resolved = this.missed = this.heard = this.weak = false; this.waves = 0; this.bot = null; this.auto = !this.human(this.bowler); this.segs = []; this.emit({ type: 'runup' }) }
     if (this.phase === 'runup' && (!this.auto || this.arm ? this.arm ? t >= Math.max(this.arm.at, this.tr) : t >= this.tr + 340 + Math.max(0, this.timing.bias(this.bowler)) : t >= this.tr)) this.release(t)
     if (this.phase === 'flight') {
       if (this.segs[1] && !this.bounced && t >= this.segs[1].t0) { this.bounced = true; this.mark('bounce', this.segs[1].p) }
@@ -262,7 +262,7 @@ export class Cricket {
     const last = this.at === this.order.length - 1; this.queue = []; this.path = []; this.segs = []; this.carrier = null; this.thrown = null; this.runs = 0; this.chance = null
     for (const f of this.fielders) { f.fx = f.x; f.fz = f.z; f.tx = f.hx; f.tz = f.hz; f.from = t; f.by = t + 1100; f.job = 'chase'; f.via = round(f.x, f.z, f.hx, f.hz) } const d = this.dog; d.chase = null; d.has = 0; d.awake = this.rnd() < .5; if (!d.awake) { d.x = 9.4; d.z = 3.2 }
     if (this.left <= 0 || this.lives <= 0 || last && this.batter.runs >= this.target) { this.batter.done = true; if (last) { this.phase = 'over'; this.emit({ type: 'end' }); return } this.at++; this.innings(t); return }
-    if (this.human(this.batter.id)) { this.smalls = this.weak && !this.heard ? this.smalls + 1 : 0; if (this.smalls === 2) { this.smalls = 0; this.emit({ type: 'bigger', id: this.batter.id! }) } }
+    if (this.human(this.batter.id)) { this.smalls = this.weak && !this.heard && this.waves < 3 ? this.smalls + 1 : 0; if (this.smalls === 2) this.emit({ type: 'bigger', id: this.batter.id! }) }
     const was = this.bowler; this.newBowler(); if (was !== this.bowler || this.recast) this.field(); this.phase = 'break'; this.until = t + (this.bowler ? 1900 : 1000)
   }
 

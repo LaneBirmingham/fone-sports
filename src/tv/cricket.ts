@@ -59,7 +59,7 @@ export class CricketView implements Sport {
   private on(e: CricketEvent) {
     const x = this.x, S = x.stage, C = this.C, t = this.now(), id = C?.batter.id ?? null
     if (e.type === 'innings') {
-      queueMicrotask(() => { const c = this.C, b = c.batter, sub = c.subs.get(b.id ?? ''), bs = c.subs.get(c.bowler ?? ''); this.hist = []; this.lidT = this.outT = -1e9; this.cut = true; x.say(`${b.name} to bat`, [sub ? `${sub} bats for ${b.name}` : '', c.target ? `${c.target} to win off ${c.left} balls` : '', bs ? `${bs} bowls for ${c.bowlerName}` : c.bowler ? c.fielders.every(f => !f.owner || f.owner === c.bowler) ? `${c.bowlerName} bowls and catches` : 'Everyone else bowls and catches' : c.target || sub ? '' : 'Can’t get out first ball'].filter(Boolean).join('. '), 3000) }); return
+      queueMicrotask(() => { const c = this.C, b = c.batter, sub = c.subs.get(b.id ?? ''), bs = c.subs.get(c.bowler ?? ''); this.hist = []; this.told = ''; this.lidT = this.outT = -1e9; this.cut = true; x.say(`${b.name} to bat`, [sub ? `${sub} bats for ${b.name}` : '', c.target ? `${c.target} to win off ${c.left} balls` : '', bs ? `${bs} bowls for ${c.bowlerName}` : c.bowler ? c.fielders.every(f => !f.owner || f.owner === c.bowler) ? `${c.bowlerName} bowls and catches` : 'Everyone else bowls and catches' : c.target || sub ? '' : 'Can’t get out first ball'].filter(Boolean).join('. '), 3000) }); return
     }
     if (e.type === 'sub') { const n = x.people.find(p => p.id === e.id)!.name; x.say('', e.name ? `${e.name} ${{ bat: 'bats', bowl: 'bowls', field: 'fields' }[e.job]} for ${n}` : `${n} is back`, 2200); return }
     if (e.type === 'bigger') { x.say('', 'Have a real go at it. Swing bigger!', 2400); x.reply(e.id, { hit: false, say: 'Swing bigger' }); return }
@@ -69,14 +69,14 @@ export class CricketView implements Sport {
       const mid = e.q > .8, p = e.p, hit = () => { if (e.edge) { sfx.nick(); return } sfx.crack(e.power * e.q); S.pow(p, mid ? .3 + e.power * .2 : .18); S.burst(p, { n: mid ? 16 : 6, colors: ['#fffbe0', '#ffd27a'], speed: 3.4, up: 2, size: .07, life: 320 }) }; this.tape.mark(t, hit); hit(); if (!e.edge) { S.shake(mid ? .1 + e.power * .16 : .05); S.zoom(mid ? 3 + e.power * 4 : 1) }
       const w = e.edge ? e.e < 0 ? 'Skied it' : 'Nicked it' : mid ? 'Middled it!' : e.e < 0 ? 'Bit early' : 'Bit late'; x.tip(w, [p[0], 2.5, p[2]], mid ? '#ffe08a' : undefined); if (id) { x.reply(id, { hit: true, power: e.power * e.q, buzz: mid ? 70 : 25, snd: e.edge ? 'nick' : 'crack', say: w }); x.log({ shot: { id, n: e.n, e: Math.round(e.e), power: +e.power.toFixed(2), q: +e.q.toFixed(2), loft: Math.round(e.loft), bias: Math.round(x.timing.bias(id)), ball: C.ball } }) }
     }
-    if (e.type === 'miss' && e.swung) { const w = e.e < 0 ? 'Too early' : 'Too late'; this.word = w; if (!e.after) this.sw.go = t; else if (/^Bowled/.test(this.how)) x.say('Bowled!', this.advice(this.lucky), 2200); sfx.whoosh(.8); x.tip(w, [0, 2.5, PITCH.bat]); if (id) { x.reply(id, { hit: false, say: w }); x.log({ miss: { id, n: e.n, e: Math.round(e.e), ball: C.ball } }) } }
+    if (e.type === 'miss' && e.swung) { const w = e.e < 0 ? 'Too early' : 'Too late'; if (id && !C.subs.has(id)) this.word = w; if (!e.after) this.sw.go = t; else if (!this.word) { /* it was somebody else's ball */ } else if (/^Bowled/.test(this.how)) x.say('Bowled!', this.advice(this.lucky), 2200); else if (this.how === 'Left alone') x.say('', this.advice(false), 1200); sfx.whoosh(.8); x.tip(w, [0, 2.5, PITCH.bat]); if (id) { x.reply(id, { hit: false, say: w }); x.log({ miss: { id, n: e.n, e: Math.round(e.e), ball: C.ball } }) } }
     if (e.type === 'chance' && e.f.owner) { x.tip((e.bounce ? 'One hand' : 'Catch it') + (x.people.length > 2 ? `, ${C.credit(e.f)}!` : '!'), [e.f.tx, 2.9, e.f.tz]); sfx.tick() }
     if (e.type === 'mark') this.mark(e.kind, e.p, e.who, e.pane)
     if (e.type === 'result') this.result(e.runs, e.out, e.how, e.saved)
   }
-  private word = ''; private lucky = false
-  /** bowled by a swing that came at the wrong time: say which way */
-  private advice(saved: boolean) { return `${this.word}${saved ? ', but nobody’s out first ball' : this.word === 'Too late' ? ', swing a bit sooner' : ', wait for it a bit'}` }
+  private word = ''; private told = ''; private lucky = false
+  /** a swing that came at the wrong time: say which way, and what to do about it unless that was said last time */
+  private advice(saved: boolean) { const w = this.word, again = w === this.told; this.told = w; return w + (saved ? ', but nobody’s out first ball' : again ? '' : w === 'Too late' ? ', swing a bit sooner' : ', wait for it a bit') }
   private mark(kind: string, p: P3, who?: string, pane?: number) {
     const S = this.x.stage, t = this.now(), twice = (f: () => void) => { this.tape.mark(t, f); f() }
     if (kind === 'wade') { sfx.splash(); S.burst(p, { n: 26, colors: ['#bdeef5', '#6fd0e0', '#fff'], speed: 1.9, up: 3.4, size: .11, life: 700, g: 9 }); return } // straight in after the catch
@@ -219,22 +219,23 @@ const hits = C.binAt - 45 // the rules wait a moment for a late swing before cal
     const go = () => { if (!this.rep) return; const S = this.x.stage; this.tape.show(this.tape.last); this.rep = null; S.pace = 1; S.tidy(); for (const i of this.broken) S.yard.panes[i].visible = false; this.held = performance.now() - Math.max(this.frozen, this.C.until - 350); this.back = true }
     this.x.wipe(go)
   }
+  /** when the camera last stood back for a high ball: it comes in again gently */ private up = -1e9
   private camera(t: number, b: P3 | null, holder: Fielder | 'dog' | null) {
-    const S = this.x.stage, C = this.C
+    const S = this.x.stage, C = this.C, slow = 1 + 2 * clamp(1 - (t - this.up) / 1500, 0, 1)
     if (C.phase === 'break' && !C.batter.faced) { S.shot([3.1, 1.8, 2.2], [-.35, 1.5, 5], 38, this.cut ? 0 : 500); this.cut = false; return } // meet the batter
     if (C.phase === 'over') { S.shot([5, 3.4, 11], [0, 1, 0], 40, 900); return }
     if (C.phase === 'break' || C.phase === 'runup' || C.phase === 'flight') { S.shot([-1.25, 3.3, 10.7], [.35, .55, -1.2], 37, C.phase === 'flight' ? 260 : 420); return }
     if (/^Bowled/.test(this.how) && this.lidT > 0) { S.shot([1.9, 1.5, 10], [.1, .9, 6.2], 36, 260); return }
-    if (this.view) { const p = this.view.p; S.shot([p[0] * .75 + 1, 2.1, p[2] + 5], [p[0], 1.15, p[2]], 32, 380); return }
+    if (this.view) { const p = this.view.p; S.shot([p[0] * .75 + 1, 2.1, Math.min(p[2] + 5, 12.6)], [p[0], 1.15, p[2]], 32, 380 * Math.sqrt(slow)); return }
     if (this.bigT > 0 && t > this.bigT + 700 && C.phase === 'dead') { S.shot([1.6, 1.8, 9.4], [this.batAt.x, 1.2, this.batAt.z], 34, 420); return }
     if (!b || b[2] > 6.2) { S.shot([-1.25, 3.2, 11.2], [0, 1.2, 1], 38, 300); return }
     const c = C.phase === 'play' ? C.fielders.find(f => f.job === 'catch' && t < f.by + 400) : null
-    if (c && C.peak > 2.6) { // up in the air: stand back far enough for the ball, whoever is under it and the circle
+    if (c && C.peak > 2.6) { this.up = t // up in the air: stand back far enough for the ball, whoever is under it and the circle
       const eye: P3 = [clamp(.7 + c.tx * .45, -8, 8), 2.5, clamp(Math.max(b[2], c.tz) + 11.5, 10.5, 13.6)], soon = C.ballAt(Math.min(t + 380, c.by)) ?? b, X: number[] = [], Y: number[] = []
       for (const [x, y, z] of [b, soon, [c.x, -.1, c.z], [c.x, 2.3, c.z], [c.tx - .8, 0, c.tz], [c.tx + .8, 2.3, c.tz]]) { const d = Math.hypot(x - eye[0], z - eye[2]); X.push(Math.atan2(x - eye[0], eye[2] - z)); Y.push(Math.atan2(y - eye[1], d)) }
       const lo = Math.min(...Y), hi = Math.max(...Y), l = Math.min(...X), r = Math.max(...X), v = (lo + hi) / 2, h = (l + r) / 2; S.shot(eye, [eye[0] + Math.sin(h) * Math.cos(v) * 12, eye[1] + Math.sin(v) * 12, eye[2] - Math.cos(h) * Math.cos(v) * 12], clamp(Math.max((hi - lo) * 1.22, (r - l) * .75) * 57.3 + 5, 34, 68), 210); return
     }
-    const far = clamp((5 - b[2]) / 18, 0, 1); S.shot([.7 + b[0] * .3, 3 + far * 1.3 + Math.max(0, b[1] - 3) * .2, 11.2 - far * 6.5], [b[0] * .92, clamp(b[1], .5, 9), Math.min(1, b[2])], lerp(40, 34, far), holder ? 420 : 170)
+    const far = clamp((5 - b[2]) / 18, 0, 1); S.shot([.7 + b[0] * .3, 3 + far * 1.3 + Math.max(0, b[1] - 3) * .2, 11.2 - far * 6.5], [b[0] * .92, clamp(b[1], .5, 9), Math.min(1, b[2])], lerp(40, 34, far), (holder ? 420 : 170) * slow)
   }
 
   hud() {

@@ -69,7 +69,7 @@ export class Tennis {
     if (this.phase !== 'rally' || this.pend) return
     const bias = this.timing.bias(id), c = this.contacts.filter(c => c.b.owner === id && T - bias - c.t < LATE * this.tight).sort((a, b) => Math.abs(T - bias - a.t) - Math.abs(T - bias - b.t))[0]
     const any = c ?? this.contacts.filter(c => c.b.owner === id).at(-1); if (!any) return
-    const raw = T - any.t, e = raw - bias; if (!any.b.net || Math.abs(raw) < 200) this.timing.learn(id, raw)
+    const raw = T - any.t, e = raw - bias; if (!any.b.net || Math.abs(e) < 200) this.timing.learn(id, raw)
     if (!c || e < -EARLY * this.tight) { this.emit({ type: 'whiff', b: any.b, e, n }); return }
     this.pend = { b: c.b, at: meet(T, t), e, power: .5, rise: 0, sure: false, n, p: c.p }; c.b.swingAt = Math.max(t, this.pend.at - 80)
   }

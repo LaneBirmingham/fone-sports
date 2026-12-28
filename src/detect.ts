@@ -21,7 +21,7 @@ export class Detector {
     const m = len(g), was = this.prev; this.prev = m
     this.weak = 0
     if (!this.live) {
-      if (held && m > this.low) { this.low = m; this.tLow = t } else if (m < this.low * .6) { if (this.low > 220) this.weak = this.tLow; this.low = 0 }
+      if (held && m > this.low) { this.low = m; this.tLow = t } else if (m < this.low * .6) { if (this.low > 220 && this.tLow - this.tFire > 600) this.weak = this.tLow; this.low = 0 }
       // Without a thumb down nothing is consumed, so a stray wave can't swallow the real swing after it.
       if (!held || m < this.on || m <= was || a < 14 || t - this.tFire < 380) return null
       const along = (g[0] * this.dir[0] + g[1] * this.dir[1] + g[2] * this.dir[2]) / (m * (len(this.dir) || 1))

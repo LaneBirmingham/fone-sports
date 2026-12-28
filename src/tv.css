@@ -7,7 +7,7 @@
 .tv #hud section { filter: drop-shadow(0 .22em 0 var(--edge)) }
 .tv #hud .board { left: 3vw; top: 4.6vh; width: 17em; border-radius: .7em; overflow: hidden; color: var(--ink) }
 .tv .board .top { display: flex; align-items: center; justify-content: space-between; background: var(--c); color: var(--paper); padding: .32em .9em .3em; font-weight: 700; font-size: 1.28em } .tv .board .top b { font: 400 2em/1 Shrikhand, serif; display: inline-block; min-width: .7em; text-align: right }
-.tv .board .top small { display: block; font-size: .62em; font-weight: 500; line-height: 1.1 }
+.tv .board .top small { display: block; font-size: .74em; font-weight: 500; line-height: 1.1 }
 .tv .board .low { display: flex; align-items: center; justify-content: space-between; background: var(--paper); padding: .5em .8em .5em .75em } .tv .board .balls { margin: 0; gap: .22em; flex-wrap: nowrap } .tv .board .balls i { min-width: 1.5em; height: 1.5em; font-size: 1em; background: #2b1d1418; color: var(--ink) }
 .tv .board .balls .o { background: none; box-shadow: inset 0 0 0 .13em #2b1d1430 } .tv .board .balls .now { box-shadow: inset 0 0 0 .16em var(--c) } .tv .board .balls .big { background: var(--mustard) } .tv .board .balls .w { background: var(--ink); color: var(--paper) }
 .tv .board .need { background: var(--mustard); padding: .25em .9em .3em; font-weight: 700; font-size: 1.05em }
