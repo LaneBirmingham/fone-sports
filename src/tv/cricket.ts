@@ -31,6 +31,7 @@ export class CricketView implements Sport {
     x.stage.shot([7, 5.5, 12], [0, 1, -4], 40, 0)
   }
   get over() { return this.C.phase === 'over' }
+  get calm() { const p = this.C.phase; return !this.rep && (p === 'break' || p === 'dead' || p === 'over') }
   actor(phone: string) {
     const C = this.C, mine = this.x.people.filter(p => p.phone === phone); if (!mine.length) return null
     return (mine.find(p => p.id === C.batter.id) ?? mine.find(p => p.id === C.chance?.f.owner) ?? mine.find(p => p.id === C.bowler) ?? mine.find(p => C.fielders.some(f => f.owner === p.id)) ?? mine[0]).id
@@ -115,7 +116,7 @@ export class CricketView implements Sport {
   }
 
   /* ---------- every frame ---------- */
-  private speed(p: Person, x: number, z: number, dt: number) { const l = this.last.get(p) ?? { x, z, v: 0 }, v = Math.hypot(x - l.x, z - l.z) / Math.max(1, dt) * 1000, o = { x, z, v: l.v + ((v > 30 ? 0 : v) - l.v) * .3, dx: x - l.x, dz: z - l.z }; this.last.set(p, o); return o }
+  private speed(p: Person, x: number, z: number, dt: number) { const l = this.last.get(p) ?? { x, z, v: 0 }, v = Math.hypot(x - l.x, z - l.z) / Math.max(1, dt) * 1000, o = { x, z, v: l.v + ((v > 30 ? 0 : v) - l.v) * (1 - Math.exp(-dt / 47)), dx: x - l.x, dz: z - l.z }; this.last.set(p, o); return o }
   private bodyOf(name: string) { const w = this.x.people.find(p => p.name === name); return w ? this.x.body(w.id) : this.x.local(LOCALS.findIndex(l => l.name === name)) }
   /** Whoever is away gets a while to come back before a local takes over, and the next ball waits if it's them it needs. One already on its way is finished for them. */
   private absent(T: number, t: number) {
@@ -131,7 +132,7 @@ export class CricketView implements Sport {
     // ---- batter
     const B = C.batter, sub = C.subs.get(B.id ?? ''), bat = this.bodyOf(sub ?? B.name); used.add(bat); bat.hold('bat'); const live = B.id && !sub && !x.away(B.id) ? x.live(B.id) : null
     let tx = STAND.x, tz = STAND.z, running = false
-    if ((C.phase === 'play' || C.phase === 'dead') && C.runs > 0 && C.runT > C.hitAt && t > C.hitAt + 420 && !/^(Four|Six|In the)/.test(this.how)) { const k = clamp((t - C.hitAt - 420) / (C.runT - C.hitAt - 420), 0, 1) * C.runs, leg = Math.min(C.runs - 1, Math.floor(k)), f = k - leg, up = leg % 2 === 0; tz = lerp(up ? STAND.z - .4 : -3.7, up ? -3.7 : STAND.z - .4, f); tx = -1.05; running = true; this.batAt.x = lerp(this.batAt.x, tx, .1); this.batAt.z = tz }
+    if ((C.phase === 'play' || C.phase === 'dead') && C.runs > 0 && C.runT > C.hitAt && t > C.hitAt + 420 && !/^(Four|Six|In the)/.test(this.how)) { const k = clamp((t - C.hitAt - 420) / (C.runT - C.hitAt - 420), 0, 1) * C.runs, leg = Math.min(C.runs - 1, Math.floor(k)), f = k - leg, up = leg % 2 === 0; tz = lerp(up ? STAND.z - .4 : -3.7, up ? -3.7 : STAND.z - .4, f); tx = -1.05; running = true; this.batAt.x = lerp(this.batAt.x, tx, 1 - Math.exp(-dt / 158)); this.batAt.z = tz }
     else if (before) { const d = Math.hypot(tx - this.batAt.x, tz - this.batAt.z), m = Math.min(d, 7.5 * dt / 1000); if (d > .01) { this.batAt.x += (tx - this.batAt.x) / d * m; this.batAt.z += (tz - this.batAt.z) / d * m } }
     const bs = this.speed(bat, this.batAt.x, this.batAt.z, dt), moving = bs.v > 1, out = this.outT > 0 && t > this.outT + 200
     // the swing: 0 is the moment the rules say bat meets ball. It holds there until the hit is confirmed, then follows through.
@@ -157,7 +158,7 @@ export class CricketView implements Sport {
       if (i === 0) {
         if (before || since < 1150) {
           if (C.phase === 'break') { const d = Math.hypot(-.26 - this.bow.x, TOP - this.bow.z), m = Math.min(d, 4.6 * dt / 1000); if (d > .01) { this.bow.x += (-.26 - this.bow.x) / d * m; this.bow.z += (TOP - this.bow.z) / d * m } }
-          else if (C.phase === 'runup') { this.bow.x = lerp(this.bow.x, -.26, .2); const k = clamp((bu + 1300) / 970, 0, 1), a = .28, g = clamp((bu + 330) / 330, 0, 1); this.bow.z = lerp(lerp(TOP, -5.75, (k < a ? k * k / 2 / a : k - a / 2) / (1 - a / 2)), -4.45, 1 - Math.pow(1 - g, 1.45)) }
+          else if (C.phase === 'runup') { this.bow.x = lerp(this.bow.x, -.26, 1 - Math.exp(-dt / 75)); const k = clamp((bu + 1300) / 970, 0, 1), a = .28, g = clamp((bu + 330) / 330, 0, 1); this.bow.z = lerp(lerp(TOP, -5.75, (k < a ? k * k / 2 / a : k - a / 2) / (1 - a / 2)), -4.45, 1 - Math.pow(1 - g, 1.45)) }
           else { const k = since < 420 ? ease(since / 520) / ease(420 / 520) : 1, g = ease((since - 420) / 730); this.bow.x = lerp(lerp(-.26, .1, k), f.x, g); this.bow.z = lerp(lerp(-4.45, -3.75, k), f.z, g) }
           fx = this.bow.x; fz = this.bow.z
         } else { this.bow.x = f.x; this.bow.z = f.z }

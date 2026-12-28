@@ -40,7 +40,7 @@ export class Cricket {
   /** when the bowler's arm should come over, and when the ball should be hit */
   tr = 0; tc = 0; swungAt = -1e9; bowledAt = -1e9; shotAngle = 0; hitAt = 0; runs = 0; runT = 0; chance: { f: Fielder; t: number; bounce: boolean; /** the tap nearest the moment, ms from it */ tap: number | null; /** taps in the last moments: who hammers away has to be luckier */ taps: number } | null = null
   dog = { x: 9.4, z: 3.2, awake: false, chase: null as null | { fx: number; fz: number; x: number; z: number; t0: number; t1: number; via: Spot | null }, has: 0 }
-  until = 0; private segs: Seg[] = []; private path: Sample[] = []; private queue: { t: number; f: () => void }[] = []; /** the bowler's swing, once it has come in */ arm: { n: number; at: number; e: number; power: number } | null = null; private lx = 0; /** how forgiving the timing is, for newcomers */ easy = 1; private last: Ball[] = []; private carrier: { from: number; f?: Fielder; dog?: boolean } | null = null; private thrown: { t0: number; t1: number; a: P3 } | null = null
+  until = 0; private segs: Seg[] = []; private path: Sample[] = []; private queue: { t: number; f: () => void }[] = []; /** the bowler's swing, once it has come in */ arm: { n: number; at: number; e: number; power: number; sure: boolean } | null = null; private lx = 0; /** how forgiving the timing is, for newcomers */ easy = 1; private last: Ball[] = []; private carrier: { from: number; f?: Fielder; dog?: boolean } | null = null; private thrown: { t0: number; t1: number; a: P3 } | null = null
   /** the swing on its way: at is when it meets the ball, at p */ bat: { n: number; at: number; e: number; power: number; rise: number; sure: boolean; p: P3 } | null = null; private bot: { at: number; e: number; power: number; rise: number } | null = null; /** when a ball left alone reaches the bin */ binAt = 0; private resolved = false; private bounced = false; private rises = new Map<string, number[]>()
   /** people whose phone has gone, and the local each one's body is lent to until the ball after it's back */ private gone = new Set<string>(); subs = new Map<string, string>(); private recast = false; private auto = false
   /** somebody with a phone is bowling this one, not a local in their place */ get bowls() { return !!this.bowler && (!this.auto || !!this.arm) }
@@ -90,7 +90,7 @@ export class Cricket {
   swing(id: string, T: number, n: number, t: number) {
     if (this.gone.has(id)) this.lend(id, false, t)
     const bias = this.timing.bias(id)
-    if (id === this.bowler && this.phase === 'runup' && !this.arm) { if (T - bias - this.tr < -SOON) return /* only warming up: they still get to bowl */; this.timing.learn(id, T - this.tr); this.arm = { n, at: Math.max(this.tr - 60, meet(T, t)), e: T - bias - this.tr, power: .5 }; return }
+    if (id === this.bowler && this.phase === 'runup' && !this.arm) { if (T - bias - this.tr < -SOON) return /* only warming up: they still get to bowl */; this.timing.learn(id, T - this.tr); this.arm = { n, at: Math.max(this.tr - 60, meet(T, t)), e: T - bias - this.tr, power: .5, sure: false }; return }
     if (id !== this.batter.id) return
     if (this.phase === 'dead' && !this.heard) { // the ball has gone, but it still shows how late this player is
       const raw = T - this.tc; if (raw > 0 && raw < 520 && this.binAt < T) { this.heard = true; this.timing.learn(id, raw); this.emit({ type: 'miss', e: raw - bias, n, swung: true, after: true }) } }
@@ -104,7 +104,7 @@ export class Cricket {
     this.bat = { n, at, e, power, rise, sure, p: [lerp(f[0], CONTACT[0], .5), lerp(clamp(f[1], .35, 1.1), CONTACT[1], .5), lerp(clamp(f[2], 3.6, 5.8), CONTACT[2], .5)] }
   }
   confirm(id: string, n: number, T: number, power: number, rise: number) {
-    if (this.arm?.n === n && id === this.bowler) { this.arm.power = power; const e = T - this.timing.bias(id) - this.tr; if (Math.abs(e - this.arm.e) < 90) this.arm.e = e; return }
+    if (this.arm?.n === n && id === this.bowler) { this.arm.power = power; this.arm.sure = true; const e = T - this.timing.bias(id) - this.tr; if (Math.abs(e - this.arm.e) < 90) this.arm.e = e; return }
     const b = this.bat; if (!b || b.n !== n || b.sure || id !== this.batter.id) return
     // "Swing up" is judged against how this person usually swings, so nobody is stuck hitting everything in the air.
     const r = this.rises.get(id) ?? []; const usual = r.length > 2 ? [...r].sort((a, c) => a - c)[r.length >> 1] : .15; r.push(rise); if (r.length > 9) r.shift(); this.rises.set(id, r)
@@ -246,7 +246,7 @@ export class Cricket {
     this.now = t; for (const f of this.fielders) { if (f.job !== 'home' && f.by > f.from) { const k = clamp((t - f.from) / (f.by - f.from), 0, 1); [f.x, f.z] = along(f.fx, f.fz, f.tx, f.tz, f.via, k); const wet = Math.hypot(f.x - YARD.pool.x, f.z - YARD.pool.z) < YARD.pool.r; if (wet && !f.wet) this.mark('wade', [f.x, .4, f.z], f.name); f.wet = wet } }
     const D = this.dog; if (D.chase) { const k = clamp((t - D.chase.t0) / (D.chase.t1 - D.chase.t0), 0, 1); [D.x, D.z] = along(D.chase.fx, D.chase.fz, D.chase.x, D.chase.z, D.chase.via, k) } if (this.carrier?.dog) { const a = (t - this.carrier.from) / 420; D.x = clamp(D.chase!.x + Math.sin(a * 2) * 2.2, -12, 12); D.z = clamp(D.chase!.z + (1 - Math.cos(a * 2)) * 1.6, -13, 9) }
     if (this.phase === 'break' && t >= this.until) { this.phase = 'runup'; this.tr = t + RUN; this.arm = null; this.resolved = this.missed = this.heard = this.weak = false; this.waves = 0; this.bot = null; this.auto = !this.human(this.bowler); this.segs = []; this.emit({ type: 'runup' }) }
-    if (this.phase === 'runup' && (!this.auto || this.arm ? this.arm ? t >= Math.max(this.arm.at, this.tr) : t >= this.tr + 340 + Math.max(0, this.timing.bias(this.bowler)) : t >= this.tr)) this.release(t)
+    if (this.phase === 'runup' && (!this.auto || this.arm ? this.arm ? t >= Math.max(this.arm.at, this.tr) && (this.arm.sure || t >= this.arm.at + 85) /* how hard it was is only known just after the arm comes over: without waiting for it, that would be up to when the picture was drawn */ : t >= this.tr + 340 + Math.max(0, this.timing.bias(this.bowler)) : t >= this.tr)) this.release(t)
     if (this.phase === 'flight') {
       if (this.segs[1] && !this.bounced && t >= this.segs[1].t0) { this.bounced = true; this.mark('bounce', this.segs[1].p) }
       if (this.bot && t >= this.bot.at && !this.bat) { const b = this.bot; this.bot = null; this.play(b.e, t + 85, 0, t, b.power, b.rise, true) }

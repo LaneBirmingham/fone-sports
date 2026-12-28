@@ -1,5 +1,6 @@
 /* On-screen words, scores and menus for the big screen. Read after style.css, which it builds on. */
 .tv { --mustard: #f3b32a; --edge: #2b1d1440 }
+.tv.cast #vig { display: none } .tv.cast #hud section, .tv.cast .power, .tv.cast .curl { filter: none } #fps { position: fixed; z-index: 9; right: .6em; top: .6em; margin: 0; padding: .5em .7em; background: #000a; color: #fff; font: max(12px, 1.75vh)/1.35 ui-monospace, monospace; pointer-events: none; max-width: 60vw; white-space: pre-wrap } .tv #tips b { left: 0; top: 0; will-change: transform }
 .tv #vig { background: radial-gradient(ellipse at 50% 46%, #0000 66%, #2b140a38 125%) }
 .tv h1, .tv h2, .tv .shout b { text-shadow: 0 .055em 0 #7e2a17, 0 .1em 0 #2b1d1433 } .tv h2, .tv .shout b { text-shadow: 0 .05em 0 #7e2a17, 0 .12em .25em #2b1d1455 }
 

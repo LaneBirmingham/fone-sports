@@ -4,7 +4,7 @@ import { Golf, HOLES, QUICK, CLUBS, BALL, under, signed, strength, reach, type C
 import { sfx } from '../sound'
 import { V, clamp, lerp, sph, type P3 } from './build'
 import { Ribbon } from './stage'
-import { blobs } from './yardfx'
+import { Dashes, blobs } from './yardfx'
 import { lay, flutter, type Laid } from './golfyard'
 import { Curl, Gauge, bent } from './gauge'
 import { ADDRESS, CLUB, Dog, POSE, bob, clap, golfBack, golfThru, jump, pump, tweak, type Face } from './person'
@@ -24,18 +24,19 @@ const dots = new T.MeshBasicMaterial({ color: '#fff6cf', transparent: true, opac
 
 /** One ball in play and the people sharing it. v is the part of the screen it has. */
 class Round {
-  G: Golf; private balls = new Map<string, T.Group>(); private trail = new Ribbon('#ffffff', 26, 300); private line = new T.Group(); private bar = new Gauge('swing', TOP); private curl = new Curl(); private mark = new T.Group(); private went = 0; private lit: { p: number; lo: number; hi: number } | null = null
+  G: Golf; private balls = new Map<string, T.Group>(); private trail = new Ribbon('#ffffff', 26, 300); private line = new Dashes(16, .085, .34, .055, dots); private bar = new Gauge('swing', TOP); private curl = new Curl(); private mark = new T.Group(); private went = 0; private lit: { p: number; lo: number; hi: number } | null = null
   private turnT = 0; private strikeT = -1e9; private back = 0; private lean = 1; private was = 0; private practT = -1e9; private practP = 0; private top = 0; private quiet = 0; private doneT = 0; private spin = 0; private lastB: P3 | null = null; private sinkT = -1e9; private fresh = true; private told = 0
   constructor(private x: Ctx, private people: Who[], readonly v: number, private n: number, holes: number[], t: number, private view: GolfView) {
     this.G = new Golf(people.map(p => ({ id: p.id, name: p.name })), holes, e => this.on(e), t, Math.random, n > 1 ? (v - (n - 1) / 2) * 1.24 : 0); this.G.gate = true
-    for (const p of people) { const g = new T.Group(), m = new T.Mesh(sph(BALL, 2), new T.MeshStandardMaterial({ color: '#fffef8', roughness: .55, emissive: '#fff', emissiveIntensity: .16 })), r = new T.Mesh(new T.TorusGeometry(BALL * .985, .016, 5, 22), new T.MeshLambertMaterial({ color: p.color })); m.castShadow = true; g.add(m, r); g.visible = false; x.stage.scene.add(g); this.balls.set(p.id, g) }
-    for (let i = 0; i < 16; i++) { const d = new T.Mesh(new T.PlaneGeometry(.085, .34).rotateX(-Math.PI / 2), dots); d.position.set(0, .055, -.62 - i * .62); this.line.add(d) } const tip = new T.Mesh(new T.CircleGeometry(.2, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), dots); this.line.add(tip); this.line.visible = false; x.stage.scene.add(this.line, this.trail.mesh)
+    for (const p of people) { const g = new T.Group(), m = new T.Mesh(sph(BALL, 2), new T.MeshStandardMaterial({ color: '#fffef8', roughness: .55, emissive: '#fff', emissiveIntensity: .16 })), r = new T.Mesh(new T.TorusGeometry(BALL * .985, .016, 5, 22), new T.MeshLambertMaterial({ color: p.color })); m.castShadow = true; g.add(m, r); g.visible = false; g.userData.live = true; x.stage.scene.add(g); this.balls.set(p.id, g) }
+    this.line.g.visible = false; x.stage.scene.add(this.line.g, this.trail.mesh)
     const spot = new T.MeshBasicMaterial({ color: '#fffdf6', transparent: true, opacity: .95, depthWrite: false, toneMapped: false }), glow = spot.clone(); glow.opacity = .28; this.mark.add(new T.Mesh(new T.RingGeometry(.36, .47, 36).rotateX(-Math.PI / 2), spot), new T.Mesh(new T.CircleGeometry(.36, 36).rotateX(-Math.PI / 2), glow)); const thru = spot.clone(); thru.opacity = .85; thru.depthFunc = T.GreaterDepth /* what's hidden behind the pool, the duck or a mat still shows */; this.mark.add(new T.Mesh((this.mark.children[0] as T.Mesh).geometry, thru)); this.mark.visible = false; x.stage.scene.add(this.mark)
   }
   /** a tall, narrow view has to look wider to fit the same things in */
   private shot(e: P3, a: P3, fov: number, ms: number) { const k = this.n === 2 ? 1.2 : this.n === 3 ? 1.38 : 1; this.x.stage.shot(inside(e), a, fov * k, ms, this.v) }
   private say(big: string, sub = '', ms = 1300) { this.x.say(big, sub, ms, this.n > 1 ? this.v : undefined) }
   private tip(s: string, p: P3, c = '') { this.x.tip(s, p, c, this.v) }
+  /** no club moving and no ball rolling */ get still() { const p = this.G.phase; return p !== 'hit' && p !== 'roll' && (p !== 'aim' || this.n > 1 && this.back < .02) }
   get idle() { return this.G.phase === 'wait' || this.G.phase === 'over' }
   has(id: string) { return this.people.some(p => p.id === id) }
   actor(phone: string) { const mine = this.people.filter(p => p.phone === phone); if (!mine.length) return null; return (mine.find(p => p.id === this.G.who.id) ?? mine[0]).id }
@@ -106,7 +107,7 @@ class Round {
       if (live) { const L = this.lastB; if (L) { const dx = pos[0] - L[0], dz = pos[2] - L[2], d = Math.hypot(dx, dz); if (d > 1e-4) m.rotateOnWorldAxis(V(dz / d, 0, -dx / d), d / BALL * (G.ball!.air ? -.35 : 1)) } this.lastB = [...pos]; if (G.phase === 'roll' && (G.ball!.air || Math.hypot(G.ball!.v[0], G.ball!.v[2]) > 2.5)) this.trail.push([...pos], [...pos]) } if (!sink) blobs.add(pos[0], pos[2], clamp(.13 + pos[1] * .05, .13, .5), undefined, clamp(.95 - pos[1] * .15, .22, .9), .037) }
     this.trail.age(dt)
     // ---- where it's pointed
-    const L = this.line; L.visible = G.phase === 'aim' || G.phase === 'walk' && walk > .5 || G.phase === 'hit'; if (L.visible) { const d = Math.min(G.course.dist(g.p) - .35, 10.4); L.position.set(g.p[0], 0, g.p[2]); L.rotation.y = -a; L.children.forEach((c, i) => { if (i === 16) { c.position.set(0, .056, -Math.max(.75, d)); return } const z = .62 + i * .62; c.visible = z < d - .3; c.scale.z = .8 + .35 * Math.sin(t / 170 - i * .8) }) }
+    const D = this.line, L = D.g; L.visible = G.phase === 'aim' || G.phase === 'walk' && walk > .5 || G.phase === 'hit'; if (L.visible) { const d = Math.min(G.course.dist(g.p) - .35, 10.4); L.position.set(g.p[0], 0, g.p[2]); L.rotation.y = -a; D.tip.position.set(0, .056, -Math.max(.75, d)); for (let i = 0; i < 16; i++) { const z = .62 + i * .62; D.set(i, -z, z < d - .3 ? .8 + .35 * Math.sin(t / 170 - i * .8) : 0) } }
     { const [bx, by, bw, bh] = x.stage.views[this.v].rect, on = !putt && (G.phase === 'roll' && u >= 1700 || G.phase === 'show' && !inn); this.curl.set(on ? G.bend : null, G.turned, bx + bw * .03, 1 - by - bh + bh * .06, this.people.find(p => p.id === g.id)!.color, this.n) } // the strength bar's place, once that's gone
     this.landing(t); this.meter(t); this.camera(t)
   }
@@ -143,7 +144,7 @@ class Round {
     if (G.phase === 'aim' || G.phase === 'walk') { this.lit = this.zone; e.zone(this.lit) } const z = this.lit; e.fill(k, live ? k > 1.04 ? 'Too hard' : !z ? '' : k < z.lo - .01 ? 'Too soft' : k > z.hi + .01 ? 'Too hard' : 'Spot on' : pract ? 'Practice' : `${d.toFixed(d < 10 ? 1 : 0)} m`, k > 1.02 ? 'over' : live && z && k >= z.lo - .01 && k <= z.hi + .01 ? 'spot' : '')
   }
   /** what only this view should show */
-  draw(cam: T.PerspectiveCamera | null, mine: boolean) { [...this.line.children, ...this.mark.children].forEach(c => c.layers.set(mine || !cam ? 0 : 5)); if (cam) this.trail.draw(cam, .055, .6) }
+  draw(cam: T.PerspectiveCamera | null, mine: boolean) { [...this.line.g.children, ...this.mark.children].forEach(c => c.layers.set(mine || !cam ? 0 : 5)); if (cam) this.trail.draw(cam, .055, .6) }
   /** in the way of someone else's shot */
   blocks(cam: T.PerspectiveCamera, ball: P3) { return stands(cam, this.x.body(this.G.who.id).g.position, ball) }
   /** the camera has swung round to the person who just holed it */
@@ -154,7 +155,7 @@ class Round {
     const G = this.G, h = G.hole, row = (g: Golfer) => { const w = this.people.find(p => p.id === g.id)!, now = g === G.who && !this.idle; return `<div class="${now ? 'on' : ''}" style="--c:${w.color}"><span>${esc(g.name)}</span><i>${g.strokes ? g.strokes : '&ndash;'}</i><b>${signed(G.vs(g)).replace('Par', 'E')}</b></div>` }
     return `<p><b>${G.n + 1}</b><span>${h.name}</span><em>Par ${h.par}</em></p>${G.players.map(row).join('')}`
   }
-  dispose() { const S = this.x.stage.scene; for (const b of this.balls.values()) { S.remove(b); b.traverse(o => (o as T.Mesh).geometry?.dispose()) } S.remove(this.line, this.mark, this.trail.mesh); this.mark.children.forEach(c => (c as T.Mesh).geometry.dispose()); this.bar.remove(); this.curl.remove() }
+  dispose() { const S = this.x.stage.scene; for (const b of this.balls.values()) { S.remove(b); b.traverse(o => (o as T.Mesh).geometry?.dispose()) } S.remove(this.line.g, this.mark, this.trail.mesh); this.mark.children.forEach(c => (c as T.Mesh).geometry.dispose()); this.line.free(); this.bar.remove(); this.curl.remove() }
 }
 
 /** Everyone round the same nine buckets: at once, each in their own part of the screen, or one ball at a time. */
@@ -164,6 +165,7 @@ export class GolfView implements Sport {
     const S = x.stage, phones = [...new Set(x.people.map(p => p.phone))], sets = x.together && phones.length > 1 ? phones.map(f => x.people.filter(p => p.phone === f)) : [x.people]; S.yard.use('golf'); S.split(sets.length); this.holes = x.quick ? QUICK : HOLES.map((_, i) => i); this.best = store.get('fs-golf-' + this.holes.length); this.dog = new Dog(S.scene); this.rounds = []
     sets.forEach((p, i) => this.rounds.push(new Round(x, p, i, sets.length, this.holes, t, this))); this.dress(0); S.each = (cam, n) => this.each(cam, n)
   }
+  get calm() { return this.rounds.every(r => r.still) }
   /** the round tests and clips look at */ get links() { return this.rounds[0].G }
   get over() { return this.rounds.every(r => r.G.phase === 'over') && this.x.now() - this.endT > 900 } private endT = 0
   private of(id: string) { return this.rounds.find(r => r.has(id)) }

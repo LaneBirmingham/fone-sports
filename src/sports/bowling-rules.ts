@@ -10,6 +10,8 @@ export const LANE_M = { half: .53, head: -5.58, r: .108, back: -7.3 }
 const ROW: [number, number][] = [[0, 0], [-.1524, -.264], [.1524, -.264], [-.3048, -.528], [0, -.528], [.3048, -.528], [-.4572, -.792], [-.1524, -.792], [.1524, -.792], [.4572, -.792]]
 // Everything is drawn at 2.2 times life size, so it plays back slower for the pins to carry the right weight.
 const PACE = .67, STEP = 1 / 120, THROW = 270, BEND = 1.3
+/** Steps in one go at most, a tenth of a second or so. A machine that needs more plays the roll a little slower instead of standing still to catch up, and the pins fall just the same. */
+const CATCH = 9
 
 export type Box = { marks: string[]; total: number | null; done: boolean }
 /** Tenpin scoring for a game of any length; the last frame gets its bonus balls. */
@@ -106,7 +108,7 @@ export class Bowling {
     if (this.phase === 'walk' || this.phase === 'aim' || this.phase === 'throw') this.ball.p = [this.x, LANE_M.r, .3]
     if (this.phase === 'throw' && t >= this.thrownAt + THROW) this.release(t)
     if (this.phase === 'roll' || this.phase === 'show' && t < this.shownAt + 900 && this.b) {
-      const want = (t - this.t0) / 1000 * PACE; let k = 0; while (this.sim < want && k++ < 40) this.step(); if (k >= 40) this.t0 = t - this.sim / PACE * 1000
+      const want = (t - this.t0) / 1000 * PACE; let k = 0; while (this.sim < want && k++ < CATCH) this.step(); if (k >= CATCH) this.t0 = t - this.sim / PACE * 1000
       if (this.phase === 'roll' && (this.hitAt ? this.sim > this.hitAt + (this.turns ? .5 : .75) && (this.fell === this.standingCount && this.pins.every(q => !q.body || this.isDown(q)) || this.still()) || this.sim > this.hitAt + 2 : this.ball.p[2] < -6.6 || this.sim > 3)) this.result(t)
     }
     if (this.phase === 'show' && t >= this.until) this.next(t)

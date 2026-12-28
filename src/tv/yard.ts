@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Batch, V, M, box, cyl, sph, rnd, rr, type P3 } from './build'
 import { YARD, WASHING } from '../sports/yard-size'
-import { LOW } from './fx'
+import { CAST, LOW } from './fx'
 import { Blobs, blades, cloth, flock, joined, lawnMesh, loosen, mown, motes, petals, swaying } from './yardfx'
 import { crokinoleSet } from './crokboard'
 export { YARD }
@@ -55,15 +55,15 @@ export function makeYard(scene: T.Scene) {
   inst(new T.PlaneGeometry(.11, .09), new T.MeshStandardMaterial({ color: '#a98ad8', side: T.DoubleSide }), 260, o => { o.position.set(-8.2 + rr(-3.6, 3.6), .03, -12.6 + rr(-1.7, 2.6)); o.rotation.set(-1.4, 0, rnd() * 3) })
   const strip = (x: number, z: number) => Math.abs(x) < 1.45 && z < 6 && z > -13; let mid: T.Object3D
   const spot = (keep: (x: number, z: number) => boolean) => (): [number, number, number] => { let x = 0, z = 0; do { x = rr(-12.8, 12.8); z = rr(-14.2, 10) } while (!keep(x, z)); return [x, z, rr(.45, .95)] }
-  const PER = LOW ? 4.6 : 16.7, wide = (x: number, z: number) => Math.abs(x) < 6.9 && z < 6 && z > -13, beside: T.Object3D[] = []
-  scene.add(blades(PER * 380 | 0, spot((x, z) => !wide(x, z)))); scene.add(beside[1] = blades(PER * 190 | 0, spot((x, z) => wide(x, z) && !strip(x, z)))); scene.add(mid = blades(LOW ? 260 : 900, spot(strip)))
+  const PER = LOW ? 4.6 : CAST ? 5.8 : 16.7, wide = (x: number, z: number) => Math.abs(x) < 6.9 && z < 6 && z > -13, beside: T.Object3D[] = []
+  scene.add(blades(PER * 380 | 0, spot((x, z) => !wide(x, z)))); scene.add(beside[1] = blades(PER * 190 | 0, spot((x, z) => wide(x, z) && !strip(x, z)))); scene.add(mid = blades(LOW || CAST ? 310 : 900, spot(strip)))
   // more lanes, less lawn: what still grows between them
   const mow = (n: number) => { if (!beside[n]) { const xs = lanesAt(n); scene.add(beside[n] = blades(PER * (241 - n * 50) | 0, spot((x, z) => wide(x, z) && xs.every(c => Math.abs(x - c) > 1.4)))) } beside.forEach((b, i) => { b.visible = i === n }) }
-  scene.add(blades(LOW ? 500 : 1500, i => i % 3 ? [(i % 2 ? 1 : -1) * rr(12.55, 12.95), rr(-14.3, 10), rr(1.1, 2.3)] : [rr(-12.9, 12.9), rr(-14.42, -14.1), rr(1.1, 2.3)])) // the bit the mower misses
+  scene.add(blades(LOW || CAST ? 520 : 1500, i => i % 3 ? [(i % 2 ? 1 : -1) * rr(12.55, 12.95), rr(-14.3, 10), rr(1.1, 2.3)] : [rr(-12.9, 12.9), rr(-14.42, -14.1), rr(1.1, 2.3)])) // the bit the mower misses
 
-  tennis(sets.tennis); bowling(sets.bowling); const cricket = cricketSet(sets.cricket); const sheet = lobby(sets.lobby); crokinoleSet(sets.crokinole); grounded(scene, sets)
-  const lane = sets.bowling.children[0]
-  return { panes, cricket, sheet, golf: sets.golf, use(n: SetName, lanes = 1) { mow(lanes); if (n !== 'golf') mown(); const xs = lanesAt(lanes); for (let i = 0; i < Math.max(lanes, sets.bowling.children.length); i++) { const l = sets.bowling.children[i] ?? lane.clone(); if (!l.parent) sets.bowling.add(l); l.visible = i < lanes; l.position.x = xs[i] ?? 0 } for (const k in sets) sets[k as SetName].visible = k === n; mid.visible = n === 'tennis' || n === 'lobby' || n === 'golf' || n === 'crokinole' } }
+  tennis(sets.tennis); bowling(sets.bowling); const cricket = cricketSet(sets.cricket); const sheet = lobby(sets.lobby); grounded(scene, sets)
+  const lane = sets.bowling.children[0], lie = (o: T.Object3D) => o.traverse(m => { m.updateMatrix(); m.matrixAutoUpdate = false; m.matrixWorldNeedsUpdate = true }); for (const o of scene.children) lie(o); for (const o of [cricket.lid, cricket.stumps]) o.matrixAutoUpdate = true // everything else out here stays where it is
+  return { panes, cricket, sheet, golf: sets.golf, use(n: SetName, lanes = 1) { mow(lanes); if (n === 'crokinole' && !sets.crokinole.children.length) crokinoleSet(sets.crokinole) /* its board is a big picture, painted when it's first wanted */; if (n !== 'golf') mown(); const xs = lanesAt(lanes); for (let i = 0; i < Math.max(lanes, sets.bowling.children.length); i++) { const l = sets.bowling.children[i] ?? lane.clone(); if (!l.parent) sets.bowling.add(l); l.visible = i < lanes; l.position.x = xs[i] ?? 0; lie(l) } for (const k in sets) sets[k as SetName].visible = k === n; mid.visible = n === 'tennis' || n === 'lobby' || n === 'golf' || n === 'crokinole' } }
 }
 
 function bin(b: Batch, x: number, z: number, r: number, lid = true) {
@@ -142,7 +142,8 @@ function tennis(g: T.Group) {
   const b = new Batch(), W = 3.6, L = 6.6, c = '#fbf6e6'; for (const k of [-1, 1]) { flat(b, k * W, 0, .1, L * 2, c); flat(b, 0, k * L, W * 2 + .1, .1, c); flat(b, 0, k * 3.4, W * 2, .1, c) } flat(b, 0, 0, .1, 6.8, c)
   for (const k of [-1, 1]) b.rod([k * 4.2, 0, 0], [k * 4.2, 1.35, 0], .06, .05, '#8f6b4c'); b.rod([-4.2, 1.25, 0], [4.2, 1.25, 0], .014, .014, '#f3ead6'); g.add(b.mesh())
   // bedsheets for a net
-  ;['#fff6e6', '#f0b795', '#fff6e6', '#b9cbd0', '#fff6e6'].forEach((k, i) => { const q = new T.PlaneGeometry(1.54, .95, 14, 1), p = q.attributes.position; for (let j = 0; j < p.count; j++) p.setZ(j, Math.sin(p.getX(j) * 9 + i) * .035 * (p.getY(j) < 0 ? 1.6 : .6)); q.computeVertexNormals(); const m = new T.Mesh(q, new T.MeshStandardMaterial({ color: k, side: T.DoubleSide, roughness: 1 })); m.position.set((i - 2) * 1.62, .77, 0); m.castShadow = m.receiveShadow = true; g.add(m) })
+  const net: T.BufferGeometry[] = []; ['#fff6e6', '#f0b795', '#fff6e6', '#b9cbd0', '#fff6e6'].forEach((k, i) => { const q = new T.PlaneGeometry(1.54, .95, 14, 1), p = q.attributes.position; for (let j = 0; j < p.count; j++) p.setZ(j, Math.sin(p.getX(j) * 9 + i) * .035 * (p.getY(j) < 0 ? 1.6 : .6)); q.computeVertexNormals(); const a = new Float32Array(p.count * 3), t = new T.Color(k); for (let j = 0; j < p.count; j++) a.set([t.r, t.g, t.b], j * 3); q.setAttribute('color', new T.BufferAttribute(a, 3)); net.push(q.translate((i - 2) * 1.62, .77, 0)) })
+  const m = new T.Mesh(joined(net), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 1 })); m.castShadow = m.receiveShadow = true; g.add(m)
   const pegs = new Batch(); for (let i = -2; i <= 2; i++) for (const s of [-.6, .6]) pegs.add(box(.04, .12, .05), '#e4572e', [i * 1.62 + s, 1.26, 0]); g.add(pegs.mesh())
 }
 /** The lane runs from z=3.6 to the pins; bowling.ts works in real metres and scales by LANE.k */

@@ -1,28 +1,32 @@
 import * as T from 'three'
 import { Bowling, card, running, type BowlingEvent } from '../sports/bowling-rules'
+import { Timing } from '../sports/timing'
 import { sfx } from '../sound'
-import { clamp, ease, lerp, sph, type P3 } from './build'
+import { Batch, clamp, ease, lerp, sph, type P3 } from './build'
+import { Dashes, blobs } from './yardfx'
 import { LANE, lanesAt } from './yard'
 import { POSE, bob, clap, jump, pump, tenpin, type Face } from './person'
 import { Curl, bent } from './gauge'
 import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo, type Who } from './sport'
 
-// The physics engine is big, so it loads behind the lobby rather than holding it up.
-let RAPIER: any, ready: Promise<void> | null = null; export const loadPhysics = () => ready ??= import('@dimforge/rapier3d-compat').then(async m => { RAPIER = m.default ?? m; await RAPIER.init({}) })
+// The physics engine is big and only bowling wants it, so it loads once somebody picks that.
+let RAPIER: any, ready: Promise<void> | null = null; export const loadPhysics = () => ready ??= import('@dimforge/rapier3d-compat').then(async m => { RAPIER = m.default ?? m; await RAPIER.init({}); rehearse() }).catch(e => { ready = null /* next time it may be there */; throw e })
+/** One throw that nobody sees: the engine's first steps take ages while the browser gets to know it, and that's better now than when a ball first rolls. */
+function rehearse() { let t = 0; const B = new Bowling(RAPIER, [{ id: '', name: '' }], 1, new Timing(), () => {}, 0); while (B.phase as string !== 'aim') B.tick(t += 100); B.swing('', 1, t); B.confirm('', 1, 1, 0); for (let i = 0; i < 26 && B.phase as string !== 'show'; i++) B.tick(t += 50); B.free() }
 const K = LANE.k, at = (p: number[]): P3 => [p[0] * K, p[1] * K + .02, p[2] * K + LANE.foul], NAMES = ['', 'Strike!', 'Double!', 'Turkey!', 'Four in a row!', 'Five in a row!']
 const store = { get: (k: string) => { try { return +(localStorage.getItem(k) ?? 0) } catch { return 0 } }, set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)) } catch {} } }
 
 /** One path, its pins and whoever is bowling on it. v is the part of the screen it has, ox where the path is. */
 class Lane {
-  B: Bowling; private curl = new Curl(); private g = new T.Group(); private pins: T.Mesh[] = []; private ball: T.Mesh; private line: T.Group; private z = 5.1; private bodyX = 0; private strikeT = -1e9; private spareT = -1e9; private turnT = 0; private lastPin = 0; private fresh = true; private hitT = -1e9; private quiet = 0; private idleT = 0; private best = 0; private frames: number
+  B: Bowling; private curl = new Curl(); private g = new T.Group(); private pins: T.InstancedMesh; private o = new T.Object3D(); private ball: T.Mesh; private line: Dashes; private was = 0; private z = 5.1; private bodyX = 0; private strikeT = -1e9; private spareT = -1e9; private turnT = 0; private lastPin = 0; private fresh = true; private hitT = -1e9; private quiet = 0; private idleT = 0; private best = 0; private frames: number
   private at = (p: number[]): P3 => { const q = at(p); q[0] += this.ox; return q }
   constructor(private x: Ctx, private people: Who[], private v: number, private n: number, private ox: number, t: number) {
-    const S = x.stage; this.g.position.x = ox; S.scene.add(this.g); this.bodyX = ox; this.frames = x.quick ? 5 : 10; this.best = store.get('fs-best-' + this.frames)
+    const S = x.stage; this.g.position.x = ox; this.g.userData.live = true; S.scene.add(this.g); this.bodyX = ox; this.frames = x.quick ? 5 : 10; this.best = store.get('fs-best-' + this.frames)
     const pr = [[0, 0], [.026, 0], [.03, .02], [.045, .06], [.06, .115], [.056, .155], [.036, .21], [.0235, .25], [.024, .275], [.032, .315], [.033, .34], [.024, .368], [0, .381]].map(([r, y]) => new T.Vector2(r * K, y * K)), geo = new T.LatheGeometry(pr, 14), y = geo.attributes.position, c = new Float32Array(y.count * 3), white = new T.Color('#fffaf0'), red = new T.Color('#d5382c')
     for (let i = 0; i < y.count; i++) { const h = y.getY(i) / K, k = h > .22 && h < .28 ? red : white; c.set([k.r, k.g, k.b], i * 3) } geo.setAttribute('color', new T.BufferAttribute(c, 3)); const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5 })
-    for (let i = 0; i < 10; i++) { const m = new T.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; this.g.add(m); this.pins.push(m) }
-    this.ball = new T.Mesh(sph(.108 * K, 3), new T.MeshStandardMaterial({ color: '#5a3fa0', roughness: .28, flatShading: false })); const dot = new T.Mesh(sph(.03), new T.MeshStandardMaterial({ color: '#1d1530' })); for (const [a, b] of [[.05, 0], [-.05, 0], [0, .09]]) { const d = dot.clone(); d.position.set(a, .215, b); this.ball.add(d) } this.ball.castShadow = true; this.g.add(this.ball)
-    this.line = new T.Group(); const lm = new T.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: .85, depthWrite: false }); for (let i = 0; i < 9; i++) { const d = new T.Mesh(new T.PlaneGeometry(.12, .46).rotateX(-Math.PI / 2), lm); d.position.set(0, .034, LANE.foul - .5 - i * .75); d.scale.x = 1 - i * .06; this.line.add(d) } const tip = new T.Mesh(new T.CircleGeometry(.2, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), lm); tip.position.set(0, .034, LANE.foul - 7.2); this.line.add(tip); this.g.add(this.line)
+    this.pins = new T.InstancedMesh(geo, mat, 10); this.pins.castShadow = this.pins.receiveShadow = true; this.pins.frustumCulled = false; this.g.add(this.pins)
+    const all = new Batch().add(sph(.108 * K, 3), '#5a3fa0'); for (const [a, b] of [[.05, 0], [-.05, 0], [0, .09]]) all.add(sph(.03), '#1d1530', [a, .215, b]); this.ball = all.mesh(true, new T.MeshStandardMaterial({ vertexColors: true, roughness: .28 })); this.ball.receiveShadow = false; this.g.add(this.ball)
+    this.line = new Dashes(9, .12, .46, .034, new T.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: .85, depthWrite: false })); this.g.add(this.line.g)
     this.B = new Bowling(RAPIER, people.map(p => ({ id: p.id, name: p.name })), this.frames, x.timing, e => this.on(e), t); this.B.gate = n > 1; this.shot([n > 1 ? 1.6 : 4, 4, 9], [0, .6, -6], 40, 0)
   }
   /** a camera on this lane; a tall, narrow view has to look wider to fit the same people in */
@@ -68,17 +72,18 @@ class Lane {
     const B = this.B, x = this.x, S = x.stage; const was = this.idle; B.tick(t); if (this.idle && !was) this.idleT = t; const me = B.who
     if (B.phase === 'aim' && x.away(me.id)) { if (!this.quiet) this.quiet = t; if (t - this.quiet > (x.patience?.(me.id) ?? 6000)) B.swing(me.id, -1, t) } else this.quiet = 0
     // ---- pins drop in on strings, fallen ones get whisked away
-    B.pins.forEach((p, i) => { const m = this.pins[i]; m.visible = p.up; if (!p.up) return; const k = clamp((t - this.turnT - i * 28) / 430, 0, 1), dy = B.phase === 'walk' || B.phase === 'aim' ? (this.fresh ? 3.2 : .8) * (1 - ease(k)) + Math.sin(k * Math.PI) * .06 : 0; m.position.set(...at(p.p)); m.position.y += dy; m.quaternion.set(p.q[0], p.q[1], p.q[2], p.q[3]) })
+    let up = 0; const o = this.o, soft = S.soft; B.pins.forEach((p, i) => { if (!p.up) return; const k = clamp((t - this.turnT - i * 28) / 430, 0, 1), dy = B.phase === 'walk' || B.phase === 'aim' ? (this.fresh ? 3.2 : .8) * (1 - ease(k)) + Math.sin(k * Math.PI) * .06 : 0; o.position.set(...at(p.p)); o.position.y += dy; o.quaternion.set(p.q[0], p.q[1], p.q[2], p.q[3]); o.updateMatrix(); this.pins.setMatrixAt(up++, o.matrix); if (soft) blobs.add(this.ox + o.position.x, o.position.z, .2, .2, clamp(.62 - dy * .3, .1, .62), .032) }); this.pins.count = up; this.pins.instanceMatrix.needsUpdate = true
     // ---- the bowler
     const body = x.body(me.id), bx = this.ox + B.x * K - .24, u = t - B.thrownAt - 270; let pose = POSE.hold, yaw = Math.PI, snap = false, act = '', face: Face = 'focus', free = false, look: P3 | null = [this.ox + B.x * K, .2, -9]; const walk = B.phase === 'walk' ? clamp((t - this.turnT) / B.walking, 0, 1) : 1, won = Math.max(this.strikeT, this.spareT), b0 = this.at(B.ball.p)
-    if (B.phase === 'walk') { this.z = this.fresh ? lerp(7.4, 5.1, walk * (2 - walk) * .5 + walk * .5) : lerp(this.z, 5.1, .12); this.bodyX = lerp(this.bodyX, bx, .2) } else this.bodyX = B.phase === 'aim' ? lerp(this.bodyX, bx, 1 - Math.exp(-dt / 40)) : this.bodyX
+    if (B.phase === 'walk') { this.z = this.fresh ? lerp(7.4, 5.1, walk * (2 - walk) * .5 + walk * .5) : lerp(this.z, 5.1, 1 - Math.exp(-dt / 130)); this.bodyX = lerp(this.bodyX, bx, 1 - Math.exp(-dt / 75)) } else this.bodyX = B.phase === 'aim' ? lerp(this.bodyX, bx, 1 - Math.exp(-dt / 40)) : this.bodyX
     if (B.phase === 'walk') { act = 'walk'; face = 'calm' } else if (B.phase === 'aim') { pose = bob(POSE.hold, t, .012, 260); act = 'aim' }
-    else if (won > 0 && t > won + 250) { const k = t - won - 250; pose = this.strikeT > 0 ? k % 2600 < 1680 ? jump(POSE.cheer, k) : pump(k) : pump(k); act = 'yay' + (k % 2600 < 1680); snap = true; face = 'grin'; yaw = k > 250 ? 2.72 : Math.PI; /* toward the camera down by the pins */ look = null; if (B.phase === 'show' || this.idle) this.z = lerp(this.z, 4.1, .05) }
+    else if (won > 0 && t > won + 250) { const k = t - won - 250; pose = this.strikeT > 0 ? k % 2600 < 1680 ? jump(POSE.cheer, k) : pump(k) : pump(k); act = 'yay' + (k % 2600 < 1680); snap = true; face = 'grin'; yaw = k > 250 ? 2.72 : Math.PI; /* toward the camera down by the pins */ look = null; if (B.phase === 'show' || this.idle) this.z = lerp(this.z, 4.1, 1 - Math.exp(-dt / 325)) }
     else { // step, swing, slide, release at 0, and hold the finish while the ball rolls
       pose = tenpin(u, 270, clamp(B.hook, -1, 1), t); snap = true; act = 'bowl' + B.thrownAt; this.z = lerp(5.1, 3.55, 1 - Math.pow(1 - clamp((u + 270) / 300, 0, 1), 1.7)); free = u < 900; face = u < 40 ? 'effort' : B.phase === 'show' || this.idle ? B.count > 6 ? 'smile' : B.count ? 'calm' : 'wince' : 'ooh'; look = b0; if (B.phase === 'show' || this.idle) { pose = B.count > 6 ? clap(t) : bob(B.count ? POSE.hips : POSE.sad, t); act = 'show'; snap = free = false; if (this.idle || this.n > 1 && (B.second || !B.standingCount)) { yaw = 2.72; look = null; act = 'wait' } } }
     const held = B.phase === 'walk' || B.phase === 'aim' || B.phase === 'throw'; body.hold('none'); body.show(true); body.set({ x: this.bodyX, z: this.z, yaw, pose, dt, snap, act, face, free, look, carry: true, hit: B.phase === 'throw' ? { p: [this.ox + B.x * K, .108 * K + .1, LANE.foul - .1 * K], at: -1, w: ease((u + 70) / 70) } : null })
     if (held) { const h = body.hand; this.ball.position.set(h.x - this.ox, h.y - (B.phase === 'throw' ? .1 * ease((u + 270) / 120) : 0) + (B.phase === 'throw' ? 0 : .06), h.z - .05); if (B.phase === 'aim' || B.phase === 'walk') this.ball.position.x = lerp(h.x - this.ox, B.x * K, .9) } else { this.ball.position.set(...at(B.ball.p)); this.ball.quaternion.set(B.ball.q[0], B.ball.q[1], B.ball.q[2], B.ball.q[3]) }
-    this.line.visible = B.phase === 'aim'; this.line.position.x = B.x * K; this.line.children.forEach((d, i) => { const p = .55 + .45 * Math.sin(t / 150 - i * .8); d.scale.z = .75 + p * .35 })
+    if (soft) { const p = this.ball.position; blobs.add(this.ox + p.x, p.z, .27, .27, clamp(.8 - p.y * .5, .1, .7), .034) }
+    const L = this.line; L.g.visible = B.phase === 'aim'; if (L.g.visible) { L.g.position.x = B.x * K; for (let i = 0; i < 10; i++) { const k = .75 + (.55 + .45 * Math.sin(t / 150 - i * .8)) * .35; if (i < 9) L.set(i, LANE.foul - .5 - i * .75, k, 1 - i * .06); else { L.tip.position.z = LANE.foul - 7.2; L.tip.scale.z = k } } }
     if (this.n > 1) this.people.filter(p => p.id !== me.id).forEach((p, i) => { const b = x.body(p.id), happy = this.happy; b.hold('none'); b.show(true); b.set({ x: this.ox + LANE.gap / 2 + .05, z: 1.2 - i * 1.3, yaw: happy ? -.5 : B.phase === 'roll' ? -2.6 : -.8, pose: happy ? jump(POSE.cheer, t + i * 140) : bob(i % 2 ? POSE.rest : POSE.hips, t + i * 500), dt, act: happy ? 'yay' : 'idle', snap: happy, face: happy ? 'grin' : B.phase === 'roll' ? 'ooh' : 'calm', look: B.phase === 'roll' ? b0 : null }) })
     const [vx, vy, vw, vh] = S.views[this.v].rect; this.curl.set(B.phase === 'roll' || B.phase === 'show' && !this.happy ? B.hook : null, B.turned, vx + vw * .03, 1 - vy - vh + vh * .06, x.people.find(p => p.id === me.id)!.color, this.n)
     this.camera(t)
@@ -99,7 +104,7 @@ class Lane {
   card(few: boolean) {
     const B = this.B, F = this.frames; return `${B.bowlers.filter(b => b === B.who).map(b => { const w = this.x.people.find(p => p.id === b.id)!, c = card(b.rolls, F), now = c.findIndex(f => !f.done), from = few ? clamp((now < 0 ? F : now + 1) - 4, 0, F - 4) : 0; return `<div class="on" style="--c:${w.color}"><span>${esc(b.name)}</span>${c.map((f, i) => i < from || few && i >= from + 4 ? '' : `<i class="${i === now ? 'now' : ''}"><u>${f.marks.join('&hairsp;')}</u><s>${f.total ?? ''}</s></i>`).join('')}<b>${running(b.rolls, F)}</b></div>` }).join('')}${B.bowlers.length > 1 ? `<p>${B.bowlers.filter(b => b !== B.who).map(b => `<span style="--c:${this.x.people.find(p => p.id === b.id)!.color}">${esc(b.name)}<b>${running(b.rolls, F)}</b></span>`).join('')}</p>` : ''}`
   }
-  dispose() { this.curl.remove(); this.x.stage.scene.remove(this.g); this.B.free(); this.pins[0].geometry.dispose() }
+  dispose() { this.curl.remove(); this.x.stage.scene.remove(this.g); this.B.free(); this.pins.geometry.dispose(); this.pins.dispose(); this.ball.geometry.dispose(); this.line.free() }
 }
 
 /** One lane that everyone takes turns on, or a lane each, kept to the same frame. */
@@ -111,6 +116,7 @@ export class BowlingView implements Sport {
   }
   /** the lane tests look at */ get B() { return this.lanes[0].B }
   get over() { return this.lanes.every(l => l.B.phase === 'over') }
+  /** with a lane each somebody is nearly always lining up, and that's a still picture too */ get calm() { return this.lanes.every(({ B: { phase: p } }) => p !== 'throw' && p !== 'roll' && (p !== 'aim' || this.lanes.length > 1)) }
   private of(id: string) { return this.lanes.find(l => l.has(id)) }
   actor(phone: string) { for (const l of this.lanes) { const a = l.actor(phone); if (a) return a } return null }
   swing(id: string, T: number, n: number, t: number) { this.of(id)?.swing(id, n, t, t - T) }

@@ -37,6 +37,7 @@ export interface Sport {
   /** crokinole: along the line, and a finger flick, with the bit of aiming that was really the flick */ slide?(id: string, d: number): void; flick?(id: string, power: number, undo: number, t: number): void
   /** move on from a replay */ skip?(): void
   /** who the game is waiting for, and what they should do */ todo?(): Todo[]; /** how far along it is, for someone waiting for the next one */ progress?(): string
+  /** nobody is swinging and nothing is flying: the picture may change its quality */ readonly calm: boolean
   cue(id: string): Cue; hud(): string; readonly over: boolean; ranks(): Rank[]; headline(): string; dispose(): void
 }
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)

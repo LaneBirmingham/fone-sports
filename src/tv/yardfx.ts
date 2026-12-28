@@ -10,6 +10,14 @@ export const cuts = { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()]
 /** mow these circles, and flatten the grass under one long strip: x, z, width, length. Nothing given puts the lawn back. */
 export function mown(c: [number, number, number][] = [], s: [number, number, number, number] = [0, 0, 0, 0]) { cuts.value.forEach((v, i) => v.set(...(c[i] ?? [0, 0, 0]))); strip.value.set(...s) }
 
+/** A dotted line of n pieces that each move on their own, in one drawing call. Piece i sits at z and is k times as long; a k of 0 hides it. */
+export class Dashes {
+  g = new T.Group(); tip: T.Mesh; private m: T.InstancedMesh; private o = new T.Object3D(); private y: number
+  constructor(n: number, w: number, l: number, y: number, mat: T.Material, tip = .2) { this.y = y; const m = this.m = new T.InstancedMesh(new T.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat.clone() /* one material for both would be set up afresh at every draw */, n); m.frustumCulled = false; this.tip = new T.Mesh(new T.CircleGeometry(tip, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), mat); this.tip.position.y = y; this.g.add(m, this.tip) }
+  set(i: number, z: number, k = 1, w = 1) { const o = this.o; o.position.set(0, this.y, z); o.scale.set(k ? w : 0, 1, k); o.updateMatrix(); this.m.setMatrixAt(i, o.matrix); this.m.instanceMatrix.needsUpdate = true }
+  free() { this.m.geometry.dispose(); (this.m.material as T.Material).dispose(); this.m.dispose(); this.tip.geometry.dispose() }
+}
+
 /* ---------- lawn ---------- */
 // Mown stripes, patchy colour, a worn strip down the pitch and shade where the lawn meets the fence. Used by the ground and by every blade.
 const LAWN = `
@@ -67,7 +75,7 @@ export class Blobs {
   private kept?: Float32Array; private masked = false
   flush(reset = true) { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.geometry.attributes.dark.needsUpdate = true; if (reset) this.n = 0 }
 }
-export const blobs = new Blobs(64)
+export const blobs = new Blobs(96)
 
 /* ---------- petals, motes and birds, moved entirely by the graphics card ---------- */
 export function petals(at: P3, n = LOW ? 14 : 46) {

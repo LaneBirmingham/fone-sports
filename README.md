@@ -31,6 +31,10 @@ To try it on a TV first, without registering anything, put `VITE_CAST_VIA=dashca
 
 Some devices go back to their screen saver after ten minutes without a film. `&hold` after `?cast` plays a tiny silent one; in the trial, open the phone's page with `?hold` and it goes along to the TV.
 
+## How it looks on a TV
+
+With `?cast` a TV device draws the game itself. It starts simpler (720 lines, 30 pictures a second, kept shadows, less grass), finds out within seconds what the device can do, and lets people take turns where a split screen would be too much. `?fps` shows the frame rate, the level and what holds it back; the same goes into the recording once a minute.
+
 ## Host it
 
 `compose.yaml` runs the page and the relay in one container, behind a proxy such as Caddy that ends HTTPS and passes WebSockets on.
@@ -58,7 +62,7 @@ npm run build && npm test      # about six minutes
 - `src/detect.ts` and `src/flick.ts` turn motion into swings and flicks.
 - `src/sports/` holds each game's rules, with no graphics, so tests run them directly.
 - `src/phone/cast.ts` starts the page on a TV and `src/tv/cast.ts` is what differs there.
-- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files.
+- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files. `level.ts` decides how good a picture the machine can manage, from what `clock.ts` measures.
 - `server/` is a small Go relay that introduces phones to the screen.
 
 ## Licence

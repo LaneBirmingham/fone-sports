@@ -2,7 +2,7 @@ import * as T from 'three'
 import { Crokinole, DISC, RIM, worth, type CrokEvent, type Player } from '../sports/crokinole-rules'
 import { sfx } from '../sound'
 import { clamp, ease, lerp, type P3 } from './build'
-import { Blobs } from './yardfx'
+import { Blobs, Dashes } from './yardfx'
 import { CZ, Hand, K, SEAT, SHELF, TABLE, THICK, TOP, at, discShape, round } from './crokboard'
 import { Dog, LOCALS, POSE, bob, jump, lookOf, seated, type Face } from './person'
 import { Gauge } from './gauge'
@@ -14,12 +14,12 @@ const Q = Math.PI / 2, near = (a: number, b: number) => Math.abs(Math.atan2(Math
 type Gone = { side: number; x: number; z: number; vx: number; vz: number; how: 'out' | 'in' | 'off'; t: number }
 
 export class CrokinoleView implements Sport {
-  crok: Crokinole; private g = new T.Group(); private discs: T.InstancedMesh; private o = new T.Object3D(); private n = 0; private dark = new Blobs(64); private hand: Hand; private gone = new Map<number, Gone>(); private left = new Set<number>(); private cols: T.Color[]; private line = new T.Group(); private ghost: T.Mesh; private arrow: T.Mesh; private aimed: T.Mesh; private bar = new Gauge('flick'); private dog: Dog
+  crok: Crokinole; private g = new T.Group(); private discs: T.InstancedMesh; private o = new T.Object3D(); private n = 0; private dark = new Blobs(64); private hand: Hand; private gone = new Map<number, Gone>(); private left = new Set<number>(); private cols: T.Color[]; private line: Dashes; private ghost: T.Mesh; private arrow: T.Mesh; private aimed: T.Mesh; private bar = new Gauge('flick'); private dog: Dog
   private ang = 0; private cam = { r: 2.6, h: 2.9, o: 0, y: TOP, f: 44 }; private shotKind = ''; private turnT = -1e9; private flickT = -1e9; private doneT = -1e9; private quiet = 0; private endT = 0; private hit = 0; private last: { how: string; p: Player } | null = null; private tally = 0; private lastTap = 0; private topped = 0
   /** first: who starts. real: a game, not a clip of one */ constructor(private x: Ctx, t: number, first = 0, private real = false) {
     const S = x.stage; S.yard.use('crokinole'); S.split(1); S.scene.add(this.g); const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .38 }); this.discs = new T.InstancedMesh(discShape(), mat, 64); this.discs.frustumCulled = false; this.discs.receiveShadow = true; this.discs.setColorAt(0, new T.Color()); this.discs.count = 0; this.g.add(this.discs, this.dark.mesh)
     this.crok = new Crokinole(x.people.map(p => ({ id: p.id, name: p.name })), x.quick ? 1 : 3, x.quick, e => this.on(e), t, Math.random, 'Nan', first); this.hand = new Hand(S.scene); this.dog = new Dog(S.scene); this.cols = this.crok.sides.map((_, i) => new T.Color(this.color(i)))
-    const m = new T.MeshBasicMaterial({ color: '#fffdf6', transparent: true, opacity: .95, depthWrite: false, toneMapped: false }); for (let i = 0; i < 26; i++) this.line.add(new T.Mesh(new T.PlaneGeometry(.011, .026).rotateX(-Math.PI / 2), m)); this.ghost = new T.Mesh(new T.RingGeometry(DISC * K * .84, DISC * K * 1.02, 30).rotateX(-Math.PI / 2), m); const a = new T.Shape(); a.moveTo(0, .12); a.lineTo(.03, .065); a.lineTo(.0105, .065); a.lineTo(.0105, 0); a.lineTo(-.0105, 0); a.lineTo(-.0105, .065); a.lineTo(-.03, .065); this.arrow = new T.Mesh(new T.ShapeGeometry(a).rotateX(-Math.PI / 2), m.clone()); this.aimed = new T.Mesh(new T.RingGeometry(DISC * K * 1.16, DISC * K * 1.42, 30).rotateX(-Math.PI / 2), m.clone()); (this.aimed.material as T.MeshBasicMaterial).color.set('#ffd454'); this.g.add(this.line, this.ghost, this.arrow, this.aimed); this.bar.marks([[.2, 'Soft'], [.58, 'Firm'], [.9, 'Whack']])
+    const m = new T.MeshBasicMaterial({ color: '#fffdf6', transparent: true, opacity: .95, depthWrite: false, toneMapped: false }); this.line = new Dashes(26, .011, .026, 0, m); this.line.tip.visible = false; this.ghost = new T.Mesh(new T.RingGeometry(DISC * K * .84, DISC * K * 1.02, 30).rotateX(-Math.PI / 2), m); const a = new T.Shape(); a.moveTo(0, .12); a.lineTo(.03, .065); a.lineTo(.0105, .065); a.lineTo(.0105, 0); a.lineTo(-.0105, 0); a.lineTo(-.0105, .065); a.lineTo(-.03, .065); this.arrow = new T.Mesh(new T.ShapeGeometry(a).rotateX(-Math.PI / 2), m.clone()); this.aimed = new T.Mesh(new T.RingGeometry(DISC * K * 1.16, DISC * K * 1.42, 30).rotateX(-Math.PI / 2), m.clone()); (this.aimed.material as T.MeshBasicMaterial).color.set('#ffd454'); this.g.add(this.line.g, this.ghost, this.arrow, this.aimed); this.bar.marks([[.2, 'Soft'], [.58, 'Firm'], [.9, 'Whack']])
   }
   private who(p: Player) { return this.x.people.find(w => w.id === p.id) }
   /** whose discs are whose. Nan plays lilac, unless that would look like yours. */
@@ -30,6 +30,7 @@ export class CrokinoleView implements Sport {
   private name(side: number) { return this.crok.players.filter(p => p.side === side).map(p => p.name).join(' + ') }
 
   get over() { return this.crok.phase === 'over' }
+  get calm() { const p = this.crok.phase; return p !== 'aim' && p !== 'flick' && p !== 'slide' }
   actor(phone: string) { const mine = this.x.people.filter(p => p.phone === phone); if (!mine.length) return null; const P = this.crok.players, a = this.crok.at; for (let i = 0; i < P.length; i++) { const p = P[(a + i) % P.length]; if (mine.some(m => m.id === p.id)) return p.id } return mine[0].id }
   swing() {} confirm() {}
   aim(id: string, d: number) { this.crok.turn(id, d) }
@@ -103,8 +104,8 @@ export class CrokinoleView implements Sport {
 
   /** which way it will go, what it touches first, and which way that one goes */
   private guide(t: number, on: boolean) {
-    const G = this.crok, full = this.x.guides; this.line.visible = on; this.ghost.visible = this.arrow.visible = this.aimed.visible = false; if (!on) return; const [a, b] = G.spot(), [x, z] = G.heading(), h = G.trace(), to = full ? Math.min(h.far, 40) : 4, turn = Math.atan2(-x, -z), gap = .82, slide = t / 260 % 1
-    this.line.children.forEach((c, i) => { const d = 1.15 + (i + slide) * gap, far = d < to - (full && h.disc ? .55 : 0); c.visible = far; if (!far) return; c.position.set(...at(a + x * d, b + z * d, .004)); c.rotation.y = turn; c.scale.setScalar(Math.min(1, (d - 1.1) * 2) * (full ? 1 : 1 - d / 5)) })
+    const G = this.crok, full = this.x.guides; this.line.g.visible = on; this.ghost.visible = this.arrow.visible = this.aimed.visible = false; if (!on) return; const [a, b] = G.spot(), [x, z] = G.heading(), h = G.trace(), to = full ? Math.min(h.far, 40) : 4, turn = Math.atan2(-x, -z), gap = .82, slide = t / 260 % 1
+    this.line.g.position.set(...at(a, b, .004)); this.line.g.rotation.y = turn; for (let i = 0; i < 26; i++) { const d = 1.15 + (i + slide) * gap, k = d < to - (full && h.disc ? .55 : 0) ? Math.max(0, Math.min(1, (d - 1.1) * 2) * (full ? 1 : 1 - d / 5)) : 0; this.line.set(i, -d * K, k, k) }
     if (!full || !h.disc && !h.peg) return; this.ghost.visible = true; this.ghost.position.set(...at(h.x, h.z, .005)); if (h.disc) { const foe = h.disc.side !== G.who.side; this.aimed.visible = foe; this.aimed.position.set(...at(h.disc.x, h.disc.z, .006)); this.aimed.scale.setScalar(1 + Math.sin(t / 170) * .06); this.arrow.visible = true; this.arrow.position.set(...at(h.disc.x + h.nx * .8, h.disc.z + h.nz * .8, THICK + .004)); this.arrow.rotation.y = Math.atan2(-h.nx, -h.nz); (this.arrow.material as T.MeshBasicMaterial).color.set(foe ? '#ffd454' : '#ffb0a0') }
   }
   /** the disc has stopped, and did nothing for you */
@@ -133,7 +134,7 @@ export class CrokinoleView implements Sport {
   }
   ranks(): Rank[] { const G = this.crok; return G.sides.map((s, i) => { const P = G.players.filter(p => p.side === i); return { id: P[0].bot ? null : P[0].id, name: this.name(i), color: this.color(i), score: String(G.total(i)), won: this.leads(i), note: G.rounds > 1 ? s.past.join(' + ') : '' } }).sort((a, b) => +b.score - +a.score) }
   headline() { const r = this.ranks(), G = this.crok, solo = G.players.some(p => p.bot); if (r[0].score === r[1].score) return 'It’s a tie'; if (solo) { const me = +r.find(q => q.id)!.score, k = 'fs-crok-' + G.rounds, best = store.get(k); if (me > best) store.set(k, me); return !r[0].id ? 'Nan wins again' : best && me > best ? 'New best score!' : 'You beat Nan!' } return `${r[0].name} ${r[0].name.includes(' + ') ? 'win' : 'wins'}` }
-  dispose() { const S = this.x.stage; S.scene.remove(this.g, this.dog.g); this.hand.dispose(S.scene); this.discs.geometry.dispose(); for (const o of [...this.line.children, this.ghost, this.arrow, this.aimed, this.dog.g, this.dark.mesh]) o.traverse(m => (m as any).geometry?.dispose()); this.bar.remove(); for (const p of this.x.people) this.x.body(p.id).show(true) }
+  dispose() { const S = this.x.stage; S.scene.remove(this.g, this.dog.g); this.hand.dispose(S.scene); this.discs.geometry.dispose(); this.line.free(); for (const o of [this.ghost, this.arrow, this.aimed, this.dog.g, this.dark.mesh]) o.traverse(m => (m as any).geometry?.dispose()); this.bar.remove(); for (const p of this.x.people) this.x.body(p.id).show(true) }
 }
 const told = new Set<string>()
 /** The real thing, not a clip of it: who starts goes round from one game to the next as well. */
