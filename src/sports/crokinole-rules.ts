@@ -36,22 +36,22 @@ export type Player = { id: string; name: string; side: number; seat: number; bot
 export type Side = { twenties: number; past: number[] }
 export type Shot = { place: number; aim: number; power: number }
 export type Verdict = 'twenty' | 'good' | 'miss' | 'short' | 'gone' | 'line'
-export type CrokEvent = { type: 'round'; n: number } | { type: 'turn'; p: Player } | { type: 'flick'; p: Player; power: number } | { type: 'bump'; b: Bump } | { type: 'done'; p: Player; how: Verdict; gain: number; loss: number; twenties: number; x: number; z: number; power: number } | { type: 'count'; n: number } | { type: 'end' }
+export type CrokEvent = { type: 'round'; n: number } | { type: 'turn'; p: Player } | { type: 'flick'; p: Player; power: number } | { type: 'bump'; b: Bump } | { type: 'done'; p: Player; how: Verdict; gain: number; loss: number; twenties: number; /** what it did for anybody else: n more points, or a disc of theirs down the hole */ gave: { side: number; n: number; sunk: boolean }[]; x: number; z: number; power: number } | { type: 'count'; n: number } | { type: 'end' }
 /** what a line across the board runs into first, and where the disc is when it does */
 export type Trace = { x: number; z: number; far: number; disc: Disc | null; peg: boolean; /** which way the disc it hits will go */ nx: number; nz: number }
 export type Need = { p: number; lo: number; hi: number; value: number; /** it would drop in the hole */ in: boolean }
 
 export class Crokinole {
   phase: 'deal' | 'walk' | 'aim' | 'flick' | 'slide' | 'show' | 'count' | 'over' = 'deal'
-  players: Player[]; sides: Side[]; at = 0; round = 0; board = new Board(); shot: Disc | null = null; place = 0; aim = 0; power = 0; until = 0; how: Verdict = 'good'; before: number[] = []; must = false; readonly rounds: number; readonly each: number
+  players: Player[]; sides: Side[]; at = 0; round = 0; board = new Board(); shot: Disc | null = null; place = 0; aim = 0; power = 0; until = 0; how: Verdict = 'good'; before: number[] = []; must = false; readonly rounds: number; readonly each: number; readonly first: number
   rnd: () => number; private emit: (e: CrokEvent) => void; private ids = 0; private t0 = 0; private focus: [number, number] = [0, 0]; private mull: Generator<undefined, Shot> | null = null; private plan: Shot | null = null; private planT = 0; private cache = { k: '', v: null as Need | null }; private sunk = false; /** how hard the last flick should have been */ want: Need | null = null
-  constructor(people: { id: string; name: string }[], rounds: number, quick: boolean, emit: (e: CrokEvent) => void, t: number, rnd = Math.random, mate = 'Nan') {
+  constructor(people: { id: string; name: string }[], rounds: number, quick: boolean, emit: (e: CrokEvent) => void, t: number, rnd = Math.random, mate = 'Nan', /** who starts the first round; it goes round from there */ first = 0) {
     const all = people.length > 1 ? people.map(p => ({ ...p, bot: false })) : [{ ...people[0], bot: false }, { id: '', name: mate, bot: true }], n = all.length, seats = n === 2 ? [0, 2] : [0, 1, 2, 3]
-    this.rounds = rounds; this.each = quick ? n === 2 ? 6 : n === 3 ? 5 : 4 : n === 2 ? 10 : n === 3 ? 8 : 6; this.emit = emit; this.rnd = rnd
+    this.rounds = rounds; this.first = first; this.each = quick ? n === 2 ? 6 : n === 3 ? 5 : 4 : n === 2 ? 10 : n === 3 ? 8 : 6; this.emit = emit; this.rnd = rnd
     this.players = all.map((p, i) => ({ ...p, side: n === 4 ? i % 2 : i, seat: seats[i], left: 0 })); this.sides = Array.from({ length: n === 4 ? 2 : n }, () => ({ twenties: 0, past: [] })); this.deal(t)
   }
   get who() { return this.players[this.at] }
-  private deal(t: number) { this.board = new Board(); this.shot = null; for (const p of this.players) p.left = this.each; for (const s of this.sides) s.twenties = 0; this.at = this.round % this.players.length; this.phase = 'deal'; this.until = t + 1500; this.emit({ type: 'round', n: this.round }) }
+  private deal(t: number) { this.board = new Board(); this.shot = null; for (const p of this.players) p.left = this.each; for (const s of this.sides) s.twenties = 0; this.at = (this.first + this.round) % this.players.length; this.phase = 'deal'; this.until = t + 1500; this.emit({ type: 'round', n: this.round }) }
   /** this round so far, as if it stopped now */
   score(side: number) { return this.sides[side].twenties * 20 + this.board.discs.reduce((a, d) => a + (d.on && d !== this.shot && d.side === side ? worth(d) : 0), 0) }
   total(side: number) { return this.sides[side].past.reduce((a, b) => a + b, 0) + (this.phase === 'count' || this.phase === 'over' ? 0 : this.score(side)) }
@@ -90,27 +90,37 @@ export class Crokinole {
     const ok = Math.max(1, top > 15 ? top - 10 : top * .6); let a = Math.round(best), z = a; while (a > 0 && v[a - 1] >= ok) a--; while (z < N - 1 && v[z + 1] >= ok) z++; const at = (i: number) => (i + 1) / N; this.cache = { k, v: { p: at(best), lo: at(a) - .5 / N, hi: at(z) + .5 / N, value: top, in: drop[Math.round(best)] } }; return this.cache.v!
   }
   /** lines that run straight into one of theirs */
-  private lines(places: number[], offs: number[]) { const out: { place: number; aim: number; rank: number; on: Disc }[] = []; for (const d of this.foes) for (const place of places) { if (!this.clear(place)) continue; const [a, b] = this.spot(place), L = Math.hypot(d.x - a, d.z - b), x = -(d.z - b) / L, z = (d.x - a) / L; for (const o of offs) { const aim = this.toward(d.x + x * o, d.z + z * o, place), h = this.trace(place, aim); if (h.disc === d) out.push({ place, aim, on: d, rank: worth(d) * 1.2 - h.far * .5 - Math.abs(place) * 3 - Math.abs(o) * 2 }) } } return out.sort((a, b) => b.rank - a.rank) }
-  /** how many of theirs there are to go for */ get marks() { return this.foes.length }
-  /** point at the next of theirs, going round to the right, shifting the disc if there's no way through from here */
+  private lines(places: number[], offs: number[], only?: Disc) { const out: { place: number; aim: number; rank: number; on: Disc }[] = []; for (const d of only ? [only] : this.foes) for (const place of places) { if (!this.clear(place)) continue; const [a, b] = this.spot(place), L = Math.hypot(d.x - a, d.z - b), x = -(d.z - b) / L, z = (d.x - a) / L; for (const o of offs) { const aim = this.toward(d.x + x * o, d.z + z * o, place), h = this.trace(place, aim); if (h.disc === d) out.push({ place, aim, on: d, rank: worth(d) * 1.2 - h.far * .5 - Math.abs(place) * 3 - Math.abs(o) * 2 }) } } return out.sort((a, b) => b.rank - a.rank) }
+  /** every one of theirs that a disc can get to from somewhere, going round to the right, with a line to each: settled once a turn, so stepping through them can't go in circles */
+  private ring: { on: Disc; place: number; aim: number }[] = []; private seen = new Set<number>()
+  private survey() {
+    const wide = Array.from({ length: 29 }, (_, i) => (i + 1 >> 1) * (i % 2 ? .05 : -.05)), offs = [0, .5, -.5, .9, -.9, .25, -.25, .7, -.7, 1.1, -1.1]; this.seen.clear()
+    this.ring = this.foes.flatMap(d => { const L = this.lines([0, .15, -.15, .3, -.3, .45, -.45, .6, -.6], offs.slice(0, 5), d)[0] ?? this.lines(wide, offs, d)[0]; return L ? [L] : [] }).map(l => ({ l, a: this.toward(l.on.x, l.on.z, 0) })).sort((p, q) => p.a - q.a || p.l.on.id - q.l.on.id).map(p => p.l)
+  }
+  /** how many of theirs there are to go for */ get marks() { return this.ring.length }
+  /** point at the next of theirs that hasn't had a turn, going round to the right, shifting the disc if there's no way through from here */
   another(id: string) {
-    if (id !== this.who.id || this.phase !== 'aim' && this.phase !== 'walk') return; const L = this.foes.map(d => ({ d, a: this.toward(d.x, d.z) })).sort((p, q) => p.a - q.a || p.d.id - q.d.id); if (!L.length) return
-    const now = this.pick ?? this.trace().disc?.id, i = L.findIndex(l => l.d.id === now), d = L[i < 0 ? Math.max(0, L.findIndex(l => l.a > this.aim)) : (i + 1) % L.length].d; const s = this.lines([this.place], [0, .5, -.5, .9, -.9]).filter(l => l.on === d)[0] ?? this.lines([0, .15, -.15, .3, -.3, .45, -.45, .6, -.6], [0, .5, -.5, .9, -.9]).filter(l => l.on === d)[0]
-    if (s) { this.place = s.place; this.aim = s.aim } else this.aim = this.toward(d.x, d.z); this.look(); this.pick = d.id
+    if (id !== this.who.id || this.phase !== 'aim' && this.phase !== 'walk') return; const L = this.ring; if (!L.length) return
+    const now = this.pick ?? this.trace().disc?.id, i = L.findIndex(l => l.on.id === now); if (i >= 0) this.seen.add(now!); if (L.every(l => this.seen.has(l.on.id))) { this.seen.clear(); if (i >= 0 && L.length > 1) this.seen.add(now!) }
+    let k = i; do k = (k + 1) % L.length; while (this.seen.has(L[k].on.id)); const to = L[k], s = this.lines([this.place], [0, .5, -.5, .9, -.9], to.on)[0] ?? to; this.place = s.place; this.aim = s.aim; this.look(); this.pick = to.on.id
   }
   private pick: number | null = null
   /** somewhere sensible to start from, so a beginner can just flick */
-  private ready() { this.pick = null; this.place = this.clear(0) ? 0 : [.1, -.1, .2, -.2, .35, -.35, .5, -.5].find(p => this.clear(p)) ?? 0; this.aim = this.toward(0, 0); const F = this.foes; if (F.length) { const L = this.lines([0, .2, -.2, .4, -.4, .6, -.6], [0]).concat(this.lines([0, .3, -.3, .6, -.6], [.6, -.6]))[0]; if (L) { this.place = L.place; this.aim = L.aim } else { const d = F.sort((a, b) => worth(b) - worth(a))[0]; this.aim = this.toward(d.x, d.z) } } this.look() }
+  private ready() { this.pick = null; this.survey(); this.place = this.clear(0) ? 0 : [.1, -.1, .2, -.2, .35, -.35, .5, -.5].find(p => this.clear(p)) ?? 0; this.aim = this.toward(0, 0); const F = this.foes; if (F.length) { const L = this.lines([0, .2, -.2, .4, -.4, .6, -.6], [0]).concat(this.lines([0, .3, -.3, .6, -.6], [.6, -.6]))[0]; if (L) { this.place = L.place; this.aim = L.aim } else if (this.ring.length) { this.place = this.ring[0].place; this.aim = this.ring[0].aim } else { const d = F.sort((a, b) => worth(b) - worth(a))[0]; this.aim = this.toward(d.x, d.z) } } this.look() }
 
   /** Nan, and anyone whose phone has gone quiet. Tries a few dozen shots in her head, a handful each frame. */
   private *think(): Generator<undefined, Shot> {
-    let best: Shot = { place: this.place, aim: this.aim, power: this.need.p }, top = -99; const L = this.foes.length ? this.lines([0, .15, -.15, .3, -.3, .45, -.45, .6, -.6], [0, .45, -.45]).slice(0, 22) : [0, .12, -.12].filter(p => this.clear(p)).map(place => ({ place, aim: this.toward(0, 0, place) })); let k = 0
-    for (const l of L) for (const power of this.foes.length ? [.36, .5, .66, .85] : [.34, .38, .42]) { const v = this.guess({ ...l, power }); if (v > top) { top = v; best = { ...l, power } } if (++k % 5 === 0) yield }
+    let best: Shot = { place: this.place, aim: this.aim, power: this.need.p }, top = -99; const kind = Math.max(0, this.mood) * Crokinole.CLOSE.kind, sharp = this.mood < -.5; const L = this.foes.length ? this.lines([0, .15, -.15, .3, -.3, .45, -.45, .6, -.6], sharp ? [0, .25, -.25, .5, -.5, .8, -.8] : [0, .45, -.45]).slice(0, sharp ? 45 : 22) : [0, .12, -.12].filter(p => this.clear(p)).map(place => ({ place, aim: this.toward(0, 0, place) })); let k = 0
+    for (const l of L) for (const power of this.foes.length ? sharp ? [.3, .36, .43, .5, .58, .66, .75, .85] : [.36, .5, .66, .85] : [.34, .38, .42]) { const v = this.guess({ ...l, power }) - (kind && this.rnd() * kind); if (v > top) { top = v; best = { ...l, power } } if (++k % (sharp ? 12 : 5) === 0) yield }
     return best
   }
   /** how shaky she is */ static WOBBLE = { aim: .042, power: .115 }
+  /** Nan likes a close one. This many points behind and she steadies her hand, a bit less so for the very last disc; ahead, she's looser and plays the first thing she sees. Anyone whose phone has gone quiet is just played for. */
+  static CLOSE = { behind: 15, by: 5, steady: .75, last: .5, ahead: -7, over: 9, loose: 4, heavy: .9, easy: .3, kind: 40 }
+  /** -1 well behind, 1 well ahead */
+  private get mood() { if (!this.who.bot) return 0; const C = Crokinole.CLOSE, me = this.who, s = this.sides.map((_, i) => this.score(i)), gap = s[me.side] - Math.max(...s.filter((_, i) => i !== me.side)), last = this.players.every(p => p.left === +(p === me)); return gap < C.ahead ? -clamp((-gap - C.behind) / C.by, 0, 1) * (last ? C.last : 1) : clamp((gap - C.ahead) / C.over, 0, 1) }
   private wobble() { return this.rnd() + this.rnd() + this.rnd() - 1.5 }
-  auto(t: number) { this.mull ??= this.think(); if (!this.plan) { const r = this.mull.next(); if (r.done) { const W = Crokinole.WOBBLE, s = r.value; this.plan = { place: s.place, aim: s.aim + this.wobble() * W.aim * 1.4, power: clamp(s.power + this.wobble() * W.power * 1.4, .1, 1) }; this.planT = t } return false } const k = clamp((t - this.planT) / 650, 0, 1), e = k * k * (3 - 2 * k), P = this.plan; this.place += (P.place - this.place) * e * .3; this.aim += (P.aim - this.aim) * e * .3; if (k < 1 || t < this.planT + 900) return false; this.place = P.place; this.aim = P.aim; this.flick(this.who.id, P.power, 0, t); return true }
+  auto(t: number) { this.mull ??= this.think(); if (!this.plan) { const r = this.mull.next(); if (r.done) { const W = Crokinole.WOBBLE, s = r.value, C = Crokinole.CLOSE, k = this.mood * (this.foes.length || this.mood < 0 ? 1 : C.easy), m = 1.4 * (1 + k * (k < 0 ? C.steady : C.loose)); this.plan = { place: s.place, aim: s.aim + this.wobble() * W.aim * m, power: clamp(s.power + this.wobble() * W.power * (k > 0 ? 1.4 * (1 + k * C.heavy) : m), .1, 1) }; this.planT = t } return false } const k = clamp((t - this.planT) / 650, 0, 1), e = k * k * (3 - 2 * k), P = this.plan; this.place += (P.place - this.place) * e * .3; this.aim += (P.aim - this.aim) * e * .3; if (k < 1 || t < this.planT + 900) return false; this.place = P.place; this.aim = P.aim; this.flick(this.who.id, P.power, 0, t); return true }
 
   // ---- shooting
   /** undo: how much of the last bit of aiming was really the flick starting */
@@ -132,11 +142,11 @@ export class Crokinole {
   }
   private next(t: number) { this.shot = null; this.phase = 'walk'; this.until = t + 750; this.plan = null; this.mull = null; this.ready(); this.emit({ type: 'turn', p: this.who }) }
   private settle(t: number) {
-    const b = this.board, me = this.shot!, p = this.who, ok = this.counts(me, b, this.must, p.side), far = Math.hypot(me.x, me.z); let how: Verdict = 'good', got = 0
+    const b = this.board, me = this.shot!, p = this.who, ok = this.counts(me, b, this.must, p.side), far = Math.hypot(me.x, me.z), sunk = new Set<number>(); let how: Verdict = 'good', got = 0
     if (!ok) { how = this.must ? 'miss' : me.end === 'out' ? 'gone' : 'short'; if (me.on || me.end === 'in') { me.on = false; me.end = 'off' } }
-    for (const d of b.discs) { if (d.end === 'in') { this.sides[d.side].twenties++; if (d.side === p.side) got++; d.end = 'off' } if (d.on && Math.hypot(d.x, d.z) + DISC > LINE) { d.on = false; d.end = 'off'; if (d === me) how = 'line' } }
+    for (const d of b.discs) { if (d.end === 'in') { this.sides[d.side].twenties++; if (d.side === p.side) got++; else sunk.add(d.side); d.end = 'off' } if (d.on && Math.hypot(d.x, d.z) + DISC > LINE) { d.on = false; d.end = 'off'; if (d === me) how = 'line' } }
     if (got) how = 'twenty'; else if (ok && me.end === 'out') how = 'good'; this.shot = null; this.how = how; const now = this.sides.map((_, i) => this.score(i)), gain = now[p.side] - this.before[p.side], loss = now.reduce((a, s, i) => i === p.side ? a : a + this.before[i] - s, 0)
-    this.phase = 'show'; this.until = t + (how === 'twenty' ? 2300 : how === 'good' ? 950 : 1500); this.emit({ type: 'done', p, how, gain, loss, twenties: got, x: far ? me.x : 0, z: me.z, power: this.power })
+    this.phase = 'show'; this.until = t + (how === 'twenty' ? 2300 : how === 'good' ? 950 : 1500); this.emit({ type: 'done', p, how, gain, loss, twenties: got, gave: now.flatMap((s, i) => i !== p.side && (sunk.has(i) || s > this.before[i]) ? [{ side: i, n: s - this.before[i], sunk: sunk.has(i) }] : []), x: far ? me.x : 0, z: me.z, power: this.power })
   }
   private count(t: number) { this.sides.forEach((s, i) => s.past.push(this.score(i))); this.phase = 'count'; this.until = t + 3600; this.emit({ type: 'count', n: this.round }) }
 }

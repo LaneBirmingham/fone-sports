@@ -1,3 +1,4 @@
+import { FULL, QUIET } from '../sports/timing'
 import { clamp } from './build'
 /** The card beside a shot: how hard it went, and how hard would do some good. Golf and crokinole share it. Strengths run from 0 to 1, or a bit over. */
 export class Gauge {
@@ -16,5 +17,18 @@ export class Gauge {
   zone(z: { lo: number; hi: number; p: number } | null) { this.set('zone', z ? [z.lo, z.hi, z.p].map(v => v.toFixed(2)).join() : '', () => { this.i[1].hidden = this.i[3].hidden = !z; if (z) { this.i[1].style.bottom = this.y(z.lo); this.i[1].style.height = clamp((z.hi - z.lo) / this.top, .03, 1) * 100 + '%'; this.i[3].style.bottom = this.y(z.p) } }) }
   /** verdict: how it turned out, once it's been hit */
   fill(p: number, foot: string, verdict: '' | 'spot' | 'over' = '') { this.i[2].style.height = this.y(p); this.set('foot', foot, () => this.foot.textContent = foot); this.set('verdict', verdict, () => { this.e.classList.toggle('spot', verdict === 'spot'); this.e.classList.toggle('over', verdict === 'over') }) }
+  remove() { this.e.remove() }
+}
+/** in words, for the big screen and the phone alike; -1 is all the way left */
+export const bent = (k: number) => { const a = Math.abs(k), s = k < 0 ? 'left' : 'right'; return a < .04 ? 'Straight' : a < .35 ? `A bit ${s}` : a < .8 ? `Curved ${s}` : `Big curve ${s}` }
+/** How far the wrist turned, and what that did: nothing in the middle part, full at either end. Bowling and golf share it. */
+export class Curl {
+  readonly e = document.createElement('div'); private i: HTMLElement; private b: HTMLElement; private was = ''
+  constructor() { this.e.className = 'curl'; this.e.innerHTML = '<p>Wrist</p><div><i></i></div><b></b>'; this.e.style.setProperty('--q', QUIET / FULL * 50 + '%'); this.i = this.e.querySelector('i')!; this.b = this.e.querySelector('b')!; document.getElementById('stage')!.append(this.e) }
+  /** k: how far it curves, -1 left to 1 right, or null to put it away. left and bottom are parts of the whole screen; n is how many views there are */
+  set(k: number | null, deg = 0, left = 0, bottom = 0, color = '', n = 1) {
+    const w = k === null ? '' : [k.toFixed(2), deg, left, bottom, color, n].join(); if (w === this.was) return; this.was = w; this.e.classList.toggle('on', k !== null); if (k === null) return
+    Object.assign(this.e.style, { left: left * 100 + '%', bottom: bottom * 100 + '%' }); this.e.style.setProperty('--c', color); this.e.dataset.n = String(n); this.i.style.left = 50 + clamp(deg / FULL, -1, 1) * 46 + '%'; this.b.textContent = bent(k)
+  }
   remove() { this.e.remove() }
 }

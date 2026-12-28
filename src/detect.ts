@@ -44,6 +44,31 @@ export class Detector {
   }
 }
 
+/* ---------- bowling: throws too gentle for the detector above ---------- */
+type Lobe = { g: Vec; peak: number; t: number; a: number; /** how fast the arm came the other way just before, deg/s */ back: number }
+/** Someone sitting down, or small, or handed the phone by a hard swinger, throws no faster than others swing back. Speed can't tell those
+ *  apart. The way their last throw went can, so then it goes at once; until there's been one, it waits to see that nothing faster follows. */
+export class Gentle {
+  private low = 250; private jolt = 5; private dir: Vec = [0, 0, 0]; private now: Lobe | null = null; private best: Lobe | null = null; private loud = 0; private until = 0; private said = -1e9
+  /** a real throw went: this is the way it goes, and what follows it means nothing */
+  threw(t: number, g: Vec) { this.dir = g; this.now = this.best = null; this.until = t + 1300 }
+  /** the peak of a gentle throw, or 'weak' for one too soft even for that, which then counts next time. rise: whether the phone's far end was going up or down then, -1 to 1 */
+  push(t: number, g: Vec, a: number, held: boolean, rise: (t: number) => number = () => 0): Lobe | 'weak' | null {
+    const m = len(g), like = (p: Vec, q: Vec) => (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / ((len(p) * len(q)) || 1); if (!held || t < this.until) { this.now = this.best = null; return null }
+    if (m > 60) {
+      if (!this.now || like(g, this.now.g) < -.3) this.now = { g, peak: m, t, a, back: this.now?.peak ?? 0 }
+      else { if (m > this.now.peak) { this.now.peak = m; this.now.g = g; this.now.t = t } this.now.a = Math.max(this.now.a, a) }
+      if (!this.best || this.now.peak > this.best.peak * .75) this.best = this.now
+    }
+    const b = this.best; if (!b) return null; const known = like(b.g, this.dir), sure = known > .6 && b.peak >= this.low && b.a >= this.jolt; if (m > b.peak * (sure ? .7 : .4)) this.loud = t
+    const wait = sure ? 25 : b.back && known > -.3 ? 220 : 900; if (t - this.loud < wait && t - b.t < wait + 600) return null
+    this.now = this.best = null; if (b.a < 2.5 || b.peak < (b.back || known > .6 ? 150 : 220)) return null // only fiddling with it, or a look at it
+    const down = rise(b.t) < -.6, turned = known < -.3; if (!sure && (down || turned) && b.peak < b.back * 2 || down && !b.back) { if (turned && !down) this.dir = [0, 0, 0] /* or somebody else has it, the other way up */; return null } // an arm being lowered, or put back where it was
+    if (b.peak >= this.low && b.a >= this.jolt && (sure || b.peak > b.back * 1.15 && b.back && !down)) { this.threw(t, b.g); return b }
+    this.low = Math.min(this.low, b.peak * .8); this.jolt = Math.min(this.jolt, b.a * .8); this.dir = b.g; if (t - this.said < 2500) return null; this.said = t; return 'weak'
+  }
+}
+
 /* ---------- golf: gentle swings, so speed can't decide ---------- */
 /** as little as a tap-in needs, degrees back. Anything less could be a shaky hand, so nothing on the screen or in the hand asks for less. */
 export const TAP = 13
@@ -107,7 +132,7 @@ const rot = (q: Quat, v: Vec): Vec => { // rotate v by q
 }
 export class Path {
   private h: { t: number; q: Quat }[] = []
-  push(t: number, q: Quat) { this.h.push({ t, q }); if (this.h.length > 40) this.h.shift() }
+  push(t: number, q: Quat) { this.h.push({ t, q }); if (this.h.length > 90) this.h.shift() }
   private near(t: number) { return this.h.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).q }
   /** -1 swinging straight down, 0 level, 1 straight up */
   rise(t: number) {
@@ -115,10 +140,13 @@ export class Path {
     const a = rot(this.near(t - 45), [0, 1, 0]), b = rot(this.near(t + 30), [0, 1, 0]), d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
     return d < .05 ? 0 : (b[2] - a[2]) / d
   }
-  /** degrees the wrist rolled around the phone's long side during the swing */
+  /** Degrees the wrist rolled around the phone's long side during the swing. An arm goes most of half way round, where one big turn can't
+   *  be told from another, so it adds up the small ones between readings. It stops just past the peak, which has always arrived by then. */
   twist(t: number) {
-    if (this.h.length < 4) return 0
-    const a = this.near(t - 150), b = this.near(t + 40), y = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2], w = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-    let d = 2 * Math.atan2(y, w) * 180 / Math.PI; if (d > 180) d -= 360; if (d < -180) d += 360; return d
+    let sum = 0; for (let i = 1; i < this.h.length; i++) {
+      const p = this.h[i - 1], n = this.h[i], a = p.q, b = n.q, k = Math.min(n.t, t + 15) - Math.max(p.t, t - 180); if (k <= 0) continue
+      const y = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2], w = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; sum += 2 * Math.atan2(w < 0 ? -y : y, Math.abs(w)) * k / (n.t - p.t)
+    }
+    return sum * 180 / Math.PI
   }
 }

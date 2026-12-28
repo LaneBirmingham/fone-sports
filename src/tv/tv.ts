@@ -11,7 +11,7 @@ import { CricketView, overs } from './cricket'
 import { BowlingView, loadPhysics } from './bowling'
 import { TennisView } from './tennis'
 import { GolfView } from './golf'
-import { CrokinoleView } from './crokinole'
+import { CrokinoleGame } from './crokinole'
 import { HowTo } from './howto'
 import { settle } from './ranks'
 import { Hints } from './hint'
@@ -29,7 +29,7 @@ const GAMES: Record<Game, { name: string; line: string; full: string; quick: str
   bowling: { name: 'Path Bowling', line: 'Ten pins, one garden path. Mind the grass.', full: '10 frames', quick: '5 frames', view: BowlingView },
   tennis: { name: 'Bedsheet Tennis', line: 'Your players run themselves. You just swing.', full: 'Best of 3 games', quick: '1 game', view: TennisView },
   golf: { name: 'Backyard Golf', line: 'Chip it, putt it, get it in the bucket.', full: '9 holes', quick: '3 holes', view: GolfView },
-  crokinole: { name: 'Crate Crokinole', line: 'Flick yours in. Knock theirs off.', full: '3 rounds', quick: '1 round', view: CrokinoleView },
+  crokinole: { name: 'Crate Crokinole', line: 'Flick yours in. Knock theirs off.', full: '3 rounds', quick: '1 round', view: CrokinoleGame },
 }
 const ICON: Record<Game, string> = {
   cricket: '<svg viewBox="0 0 48 48"><path d="M33 4l5 4-8 11-6-5z" fill="#e4572e"/><path d="M23 13l8 7-15 22c-4 4-12-2-9-7z" fill="#e8c98f"/><circle cx="37" cy="36" r="7" fill="#e3ee4a"/><path d="M31 32a7 7 0 0 1 12 1z" fill="#d5382c"/></svg>',

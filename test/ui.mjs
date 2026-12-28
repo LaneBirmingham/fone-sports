@@ -6,7 +6,7 @@ if (g === 'golf') for (let i = 0; i < 3; i++) {
   await R.club(ph, Date.now() + 1500, i ? p : lo * .5, c, 0); await sleep(1180); await R.shot(`${i}-back`); await R.shot(`p-${i}-back`, ph); await sleep(520); await R.shot(`${i}-hit`); await tv.waitForFunction(() => fs.view.links.phase === 'show', null, { timeout: 15000 }); await R.shot(`${i}-show`)
 }
 if (g === 'crokinole') for (let i = 0; i < 4; i++) {
-  await tv.waitForFunction(() => { const G = fs.view?.crok; return G?.phase === 'aim' && G.who.id }, null, { timeout: 30000 }); await tv.evaluate(i => { const G = fs.view.crok; if (i === 1) for (const [x, z] of [[-5, 3], [6, -2], [1, -8]]) G.board.discs.push({ id: 500 + x, side: 1, x, z, vx: 0, vz: 0, on: true, end: '' }) }, i); await sleep(500); await R.shot(`${i}-aim`)
+  await tv.waitForFunction(() => { const G = fs.view?.crok; return G?.phase === 'aim' && G.who.id }, null, { timeout: 30000 }); await tv.evaluate(i => { const G = fs.view.crok; if (i === 1) for (const [x, z] of [[-5, 3], [6, -2], [1, -8]]) G.board.discs.push({ id: 500 + x, side: 1, x, z, vx: 0, vz: 0, on: true, end: '' }); if (i === 1) G.ready() }, i); await sleep(500); await R.shot(`${i}-aim`)
   if (i === 1) { await R.shot('p-next', ph); for (let k = 0; k < 3; k++) { await ph.tap('[data-c=next]'); await sleep(350); await R.shot(`${i}-next${k}`) } await R.flick(ph, 0, 0, 140); await sleep(300); await R.shot(`${i}-slid`) }
   await R.flick(ph, (await tv.evaluate(() => fs.view.crok.need.p)) * [1, 1, .4, 1.5][i], 0); await sleep(500); await R.shot(`${i}-shot`)
 }

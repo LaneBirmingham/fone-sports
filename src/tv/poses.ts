@@ -54,7 +54,7 @@ const GOLF = {
   half: tweak(G0, { hip: [-.03, 0, 0], chest: [-.03, 0, 0], hr: [-.42, .22, -.12], hl: [-.36, .2, -.1], tw: [-.25, -.62, .02] }), top: tweak(G0, { hip: [-.05, .01, 0], chest: [-.05, .02, 0], head: [-.02, 0, 0], hr: [-.34, .66, -.36], hl: [-.24, .66, -.28], fl: [0, .02, 0], tw: [-.42, -1.12, .04] }),
   hit: tweak(G0, { hip: [.06, .01, .02], chest: [.03, .01, 0], hr: [.03, .0, 0], hl: [.03, 0, 0], tw: [.3, .08, .06] }), away: tweak(G0, { hip: [.1, .03, .03], chest: [.07, .03, 0], head: [.03, .02, 0], hr: [.42, .2, -.02], hl: [.42, .22, -.02], fr: [.02, .04, .02], tw: [.62, .62, .0], hd: [-.2, 0, 0] }), finish: tweak(G0, { hip: [.15, .06, .06], chest: [.13, .09, -.06], head: [.1, .13, -.09], hr: [.3, .76, -.3], hl: [.36, .74, -.36], fr: [.06, .09, .05], tw: [.95, 1.3, -.02], hd: [-.5, -.15, 0] }),
 }
-GOLF.half.rk = [-.66, .4, .62]; GOLF.top.rk = [.3, .72, -.62]; GOLF.hit.rk = [.06, -.83, .55]; GOLF.away.rk = [.95, -.02, .25]; GOLF.finish.rk = [-.5, .42, -.76]
+GOLF.half.rk = [-.97, .08, .22]; GOLF.top.rk = [.08, .5, -.86] /* back towards the camera, then up behind the shoulder: never across the face */; GOLF.hit.rk = [.06, -.83, .55]; GOLF.away.rk = [.95, -.02, .25]; GOLF.finish.rk = [-.5, .42, -.76]
 export const ADDRESS = G0
 const PUTT = { back: tweak(G0, { hr: [-.2, .03, .0], hl: [-.19, .03, 0], tw: [-.02, -.24, -.06] }), thru: tweak(G0, { hr: [.3, .08, 0], hl: [.29, .08, 0], tw: [.06, .34, .08], hd: [-.1, 0, 0] }) }; PUTT.back.rk = [-.36, -.8, .5]; PUTT.thru.rk = [.62, -.64, .45]
 /** how far back the club is, 0 to 1 */
