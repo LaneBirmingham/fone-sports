@@ -94,6 +94,7 @@ function motion(e: DeviceMotionEvent) {
   if (spot) { spot = false; root.classList.remove('spot') }
   if (stage !== 'play' && stage !== 'practice' || (cue.mode === 'menu' || cue.mode === 'flick') && stage === 'play') return
   const ev = det.push(t, g, a, holding())
+  if (det.weak && stage === 'play' && cue.mode === 'swing') link.sure({ k: 'small', T: det.weak + link.offset })
   if (!ev) { if (!holding() && Math.hypot(...g) > det.on * 1.5 && a > 30 && now() - noteT > 1500 && cue.mode !== 'tap') { log('no', 'no thumb', 0, Math.round(Math.hypot(...g))); say('Hold the screen as you swing') } return }
   if (stage === 'practice') { if (ev.type === 'confirm' && ev.peak > 480) learned(); return }
   send(ev, t)

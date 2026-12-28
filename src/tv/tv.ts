@@ -7,7 +7,7 @@ import { Timing } from '../sports/timing'
 import { Stage, racketFrom, yawOf } from './stage'
 import { POSE, LOCALS, Person, lookOf, bob, jump, pump, tweak } from './person'
 import { SwingCheck } from './check'
-import { CricketView } from './cricket'
+import { CricketView, overs } from './cricket'
 import { BowlingView, loadPhysics } from './bowling'
 import { TennisView } from './tennis'
 import { GolfView } from './golf'
@@ -115,6 +115,7 @@ function msg(id: string, m: Msg) {
       if (again(m.n, p.n)) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
+    case 'small': { const w = who(id); if (mode === 'play' && w) view!.small?.(w, m.T); return }
     case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
   }
 }
@@ -186,7 +187,21 @@ const shouts = () => document.querySelectorAll<HTMLElement>('.shout'), hush = ()
 /** v: only in that player's part of the screen */
 function say(big: string, sub = '', ms = 1300, v = -1) {
   if (!big && !sub) return; const part = v >= 0 && stage.views.length > 1, i = part ? v : 0, e = shouts()[i], [x, y, w] = stage.views[i].rect; shoutEnd[i] = now() + ms; e.style.cssText = part ? `left:${x * 100}%;right:${(1 - x - w) * 100}%;--y:${y * 100}vh` : ''
-  e.children[0].innerHTML = [...big].map((c, i) => c === ' ' ? ' ' : `<i style="--i:${i}">${esc(c)}</i>`).join('').replace(/((?:<i[^>]*>[^<]*<\/i>)+)/g, '<u>$1</u>'); (e.children[1] as HTMLElement).textContent = sub; e.className = 'shout'; void e.offsetWidth; e.className = 'shout on' + (big ? /[!]$/.test(big) ? ' loud' : '' : ' small') + (part ? ' part' : '')
+  const sb = e.children[1] as HTMLElement; if (big && e.classList.contains('on') && e.dataset.big === big) { sb.textContent = sub; return } e.dataset.big = big // the same title again only changes what's under it
+  e.children[0].innerHTML = [...big].map((c, i) => c === ' ' ? ' ' : `<i style="--i:${i}">${esc(c)}</i>`).join('').replace(/((?:<i[^>]*>[^<]*<\/i>)+)/g, '<u>$1</u>'); (e.children[1] as HTMLElement).textContent = sub; e.className = 'shout'; void e.offsetWidth; e.className = 'shout on' + (big ? /[!]$/.test(big) ? ' loud' : '' : ' small') + (part ? ' part' : ''); beside()
+}
+/** Titles never cover the score. They fit in beside it, smaller if they must, or go below one that's in the middle. */
+function beside() {
+  const H = innerHeight, gap = innerWidth * .012, R = [...document.querySelectorAll('#hud section')].map(s => s.getBoundingClientRect())
+  shouts().forEach((e, i) => {
+    if (!shoutEnd[i]) return; e.style.top = ''; const a = e.getBoundingClientRect(), mid = (a.left + a.right) / 2, b = e.children[0] as HTMLElement, k0 = +(e.style.getPropertyValue('--k') || 1); let half = a.width / 2 - gap, top = a.top
+    for (const pass of [0, 1]) for (const r of R) { // what's across the middle pushes it down, what's at the sides squeezes it
+      if (!r.width || r.right <= a.left || r.left >= a.right || r.top > a.top + H * .22 || r.bottom < a.top - H * .1) continue
+      if (!pass) { if (r.left < mid + a.width * .15 && r.right > mid - a.width * .15) top = Math.max(top, r.bottom + gap) } else if (r.bottom + gap > top) half = Math.min(half, (r.left > mid ? r.left - mid : mid - r.right) - gap)
+    }
+    const words = [...b.querySelectorAll('u')].map(u => u.offsetWidth / k0), sp = parseFloat(getComputedStyle(b).fontSize) / k0 * .25, wide = (w: number[]) => w.reduce((x, y) => x + y + sp, 0), one = wide(words), two = words.length > 1 ? Math.min(...words.slice(1).map((_, j) => Math.max(wide(words.slice(0, j + 1)), wide(words.slice(j + 1))))) : one
+    const k = Math.min(1, Math.max(half * 2 / one, Math.min(.6, half * 2 / two)) || 1).toFixed(3), p = `0 ${Math.round(a.width / 2 - half)}px`; if (e.style.padding !== p) e.style.padding = p; if (e.style.getPropertyValue('--k') !== k) e.style.setProperty('--k', k); if (top > a.top + 1) e.style.top = top + 'px'
+  })
 }
 /** the bar above the bowler: it runs up to a green part, and that's when to let go */
 function meter(m: Meter | null) {
@@ -238,7 +253,7 @@ function setHud(html: string) { const e = $('hud') as any; if (e._h === html) re
 function paint() {
   const n = active().length; document.body.dataset.mode = mode; document.body.dataset.split = String(stage.views.length); document.body.classList.toggle('some', n > 0); $('lobby').hidden = mode !== 'lobby'; $('intro').hidden = mode !== 'intro'; $('end').hidden = mode !== 'end'; $('call').hidden = mode !== 'check'; if (mode !== 'lobby') $('results').hidden = true
   document.body.dataset.game = mode === 'lobby' ? '' : game; if (mode === 'play') setHud(view!.hud()); else set('hud', ''); const b = (k: string) => document.querySelector(`nav [data-k=${k}]`)!, lab = (k: string, s: string) => { const h = `${s}<kbd>${k.toUpperCase()}</kbd>`; if (b(k).innerHTML !== h) b(k).innerHTML = h }
-  lab('q', quick ? 'Quick games' : 'Full games'); lab('v', four() ? `Tennis: ${sides()}` : versus ? 'Tennis: against each other' : 'Tennis: same team'); lab('b', together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns'); lab('g', guides ? 'Swing guides on' : 'Swing guides off'); lab('m', quiet ? 'Sound off' : 'Sound on'); document.querySelectorAll<HTMLElement>('[data-g] span').forEach((e, i) => { const G = GAMES[ORDER[i]]; e.textContent = quick ? G.quick : G.full })
+  lab('q', quick ? 'Quick games' : 'Full games'); lab('v', four() ? `Tennis: ${sides()}` : versus ? 'Tennis: against each other' : 'Tennis: same team'); lab('b', together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns'); lab('g', guides ? 'Swing guides on' : 'Swing guides off'); lab('m', quiet ? 'Sound off' : 'Sound on'); document.querySelectorAll<HTMLElement>('[data-g] span').forEach((e, i) => { const G = GAMES[ORDER[i]]; e.textContent = ORDER[i] === 'cricket' ? overs(n, quick) : quick ? G.quick : G.full }); beside()
   set('tags', mode === 'play' || mode === 'intro' ? '' : people.map(w => { const p = phones.get(w.phone)!; return `<b id="tag-${w.id}" style="--c:${w.color}">${esc(w.name)}${!p.on ? '<small>reconnecting</small>' : !p.ready ? '<small>hold and swing to join</small>' : ''}</b>` }).join(''))
   set('pals', diag ? [...phones.values()].map(p => { const w = mine(p.id)[0]; return `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b><small>${p.on ? link.direct(p.id) ? 'direct' : 'through server' : 'gone'} · ${p.delays.length ? Math.round(mid(p.delays)) + ' ms' : 'no swings yet'}${p.peak ? ` · ${p.peak}°/s` : ''} · screen lag ${Math.round(timing.bias(p.id))} ms</small></li>` }).join('') : mode === 'play' ? [...phones.values()].filter(p => !p.on).map(p => `<li style="--c:${mine(p.id)[0]?.color}"><b>${esc(mine(p.id)[0]?.name ?? '')}</b> reconnecting</li>`).join('') : '')
 }
