@@ -184,7 +184,9 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if old := rm.phones[id]; old != nil {
-			old.cancel()
+			// The same page coming back is deaf to this. A second page on the same phone has to be told, or each would throw the other out for ever.
+			old.send(enc(map[string]any{"sys": "replaced"}))
+			time.AfterFunc(time.Second, old.cancel)
 		}
 		rm.phones[id] = c
 		c.send(enc(map[string]any{"sys": "tv", "on": rm.tv != nil}))
@@ -212,7 +214,9 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			m["from"] = enc(id)
 			b = enc(m)
-			to = rm.tv
+			if rm.phones[id] == c { // not one that has been replaced
+				to = rm.tv
+			}
 		}
 		if to != nil {
 			to.send(b)

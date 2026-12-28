@@ -72,6 +72,16 @@ func TestRelay(t *testing.T) {
 	if m := read(t, tv); m["sys"] != "join" {
 		t.Fatal("expected rejoin", m)
 	}
+	// If it was a second page on the same phone, the first is told, and isn't listened to any more.
+	if m := read(t, ph); m["sys"] != "replaced" {
+		t.Fatal("the page before should hear it has been replaced", m)
+	}
+	write(ph, `{"k":"stale"}`)
+	time.Sleep(50 * time.Millisecond)
+	write(ph2, `{"k":"fresh"}`)
+	if m := read(t, tv); m["k"] != "fresh" {
+		t.Fatal("only the newest page should be heard", m)
+	}
 	write(tv, `{"to":"phone1","k":"hi"}`)
 	if m := read(t, ph2); m["k"] != "hi" {
 		t.Fatal("rejoined phone should receive", m)

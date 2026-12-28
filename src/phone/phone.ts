@@ -42,6 +42,7 @@ const hello = () => link.slow({ k: 'hello', ready: stage === 'play', hid: docume
 
 /* ---------- one tap turns everything on ---------- */
 async function act() {
+  if (link?.gone) { link.back(); paint(); return }
   if (stage !== 'tap' && stage !== 'nomotion') return
   unlock(); navigator.vibrate?.(20)
   const DM = (window as any).DeviceMotionEvent, ask = DM?.requestPermission?.().catch(() => 'denied') // must be called inside the tap
@@ -54,7 +55,7 @@ async function act() {
 }
 async function awake() { try { await (navigator as any).wakeLock?.request('screen') } catch {} }
 // the one place that knows the page went away: it tells the big screen, and the recording
-document.addEventListener('visibilitychange', () => { const on = document.hidden; log(on ? 'hidden' : 'back'); link?.slow({ k: 'hid', on }); if (on) flush(true); else if (stage !== 'find' && stage !== 'tap') awake() })
+document.addEventListener('visibilitychange', () => { const on = document.hidden; log(on ? 'hidden' : 'back'); link?.slow({ k: 'hid', on }); if (on) flush(true); else link?.back() /* whichever page is looked at is the one that plays */; if (!on && stage !== 'find' && stage !== 'tap') awake() })
 addEventListener('pagehide', () => { log('closed'); flush(true) })
 
 /* ---------- the pad: grip, tap and slide ---------- */
@@ -135,6 +136,7 @@ function paint() {
   $('hand').toggleAttribute('hidden', !on); $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
   if (stage === 'scan') bad ? set('Scan the sheet again', 'That link is not complete') : set('Scan to play', 'Open this page on a computer or TV, then point your camera at the sheet it shows')
   else if (stage === 'find') games > 1 ? set(`${games === 2 ? 'Two' : games} games are on`, 'Scan the sheet on the screen you want') : set('No game yet', 'Open Fone Sports on the big screen')
+  else if (link?.gone) set('Playing on another page', 'The game is open twice on this phone', 'Play here')
   else if (!on) link?.up ? now() - since < 2500 ? set('Looking for the game') : set('Where’s the big screen?', 'Open Fone Sports there, then scan the sheet') : set('Reconnecting', 'Stay close, this fixes itself')
   else if (stage === 'tap') set('Your phone is the controller', '', 'Tap to play')
   else if (stage === 'nomotion') set('No motion from this phone', 'In Chrome, tap the icon left of the address, open Permissions and allow Motion sensors. Then try again.', 'Try again')
@@ -160,7 +162,7 @@ function wardrobe() {
 const log = (...a: any[]) => { buf.push([Math.round(now()), ...a]) }
 /** last: the page is going, so this has to get away without it */
 function flush(last = false) {
-  if (!keep || !buf.length || stage === 'tap' || stage === 'find') { buf = []; return }
+  if (!keep || !buf.length || link?.gone || stage === 'tap' || stage === 'find') { buf = []; return }
   const b = buf; buf = [] // what can't be sent waits for the next time, up to most of a minute
   fetch(`api/rec?room=${room}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pid, off: Math.round(link.offset), rtt: +link.rtt.toFixed(1), direct: link.direct, d: b }), keepalive: last }).catch(() => { if (buf.length + b.length < 3000) buf = b.concat(buf) })
 }

@@ -22,12 +22,13 @@ class Socket {
   }
   private retry(ms: number) { clearTimeout(this.timer); this.timer = setTimeout(() => { const o = this.ws; this.ws = undefined; o?.close(); this.open() }, ms) as any }
   send(m: Msg) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)) }
-  close() { this.closed = true; this.ws?.close() }
+  close() { this.closed = true; clearTimeout(this.timer); this.ws?.close() }
+  reopen() { this.closed = false; this.tries = 0; this.retry(0) }
 }
 
 export class PhoneLink {
   private s: Socket; private pc?: RTCPeerConnection; private dc?: RTCDataChannel; private early: any[] = []; private retry = 0; private fails = 0; private heard = -1e9; private last: Record<string, number> = {}
-  tv = false; up = false; rtt = 0
+  tv = false; up = false; rtt = 0; /** the game is open on another page of this phone, which has taken over */ gone = false
   /** TV clock minus this phone's clock, ms */
   offset = 0
   private pings: { rtt: number; off: number }[] = []
@@ -47,8 +48,11 @@ export class PhoneLink {
   sure(m: Msg) { if (this.open) this.dc!.send(JSON.stringify(m)); this.s.send(m) }
   slow(m: Msg) { this.s.send(m) }
   close() { this.s.close(); this.pc?.close() }
+  /** play on this page after all */
+  back() { if (this.gone) { this.gone = false; this.s.reopen() } }
 
   private recv(m: Msg) {
+    if (m.sys === 'replaced') { this.gone = true; this.tv = false; this.drop(); this.s.close(); this.onState(); return }
     if (m.sys === 'tv') { this.tv = m.on; this.pings = []; this.fails = 0; this.last = {}; if (m.on) this.connect(); else this.drop(); this.onState(m.on); return }
     if (m.sdp) { this.answer(m.sdp, m.gen); return }
     if (m.ice) { if (m.gen === this.gen) this.early ? this.early.push(m.ice) : this.pc?.addIceCandidate(m.ice).catch(() => {}); return }
