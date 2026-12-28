@@ -18,3 +18,16 @@ export class Gauge {
   fill(p: number, foot: string, verdict: '' | 'spot' | 'over' = '') { this.i[2].style.height = this.y(p); this.set('foot', foot, () => this.foot.textContent = foot); this.set('verdict', verdict, () => { this.e.classList.toggle('spot', verdict === 'spot'); this.e.classList.toggle('over', verdict === 'over') }) }
   remove() { this.e.remove() }
 }
+/** in words, for the big screen and the phone alike; -1 is all the way left */
+export const bent = (k: number) => { const a = Math.abs(k), s = k < 0 ? 'left' : 'right'; return a < .04 ? 'Straight' : a < .35 ? `A bit ${s}` : a < .8 ? `Curved ${s}` : `Big curve ${s}` }
+/** How far a wrist turn curved the ball: nothing in the middle, full at either end. Bowling and golf share it. */
+export class Curl {
+  readonly e = document.createElement('div'); private i: HTMLElement; private b: HTMLElement; private was = ''
+  constructor() { this.e.className = 'curl'; this.e.innerHTML = '<p>Curve</p><div><i></i></div><b></b>'; this.i = this.e.querySelector('i')!; this.b = this.e.querySelector('b')!; document.getElementById('stage')!.append(this.e) }
+  /** k: -1 left to 1 right, or null to put it away. left and bottom are parts of the whole screen; n is how many views there are */
+  set(k: number | null, left = 0, bottom = 0, color = '', n = 1) {
+    const w = k === null ? '' : [k.toFixed(2), left, bottom, color, n].join(); if (w === this.was) return; this.was = w; this.e.classList.toggle('on', k !== null); if (k === null) return
+    Object.assign(this.e.style, { left: left * 100 + '%', bottom: bottom * 100 + '%' }); this.e.style.setProperty('--c', color); this.e.dataset.n = String(n); this.i.style.left = 50 + Math.min(0, k) * 50 + '%'; this.i.style.width = Math.max(2, Math.abs(k) * 50) + '%'; this.i.style.translate = Math.abs(k) < .04 ? '-50%' : ''; this.b.textContent = bent(k)
+  }
+  remove() { this.e.remove() }
+}

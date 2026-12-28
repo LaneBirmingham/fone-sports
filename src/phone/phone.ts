@@ -1,5 +1,5 @@
 import { PhoneLink, now, type Msg } from '../link'
-import { ClubSwing, Detector, Path, type Quat, type SwingEvent, type Vec } from '../detect'
+import { ClubSwing, Detector, Gentle, Path, type Quat, type SwingEvent, type Vec } from '../detect'
 import { sfx, unlock } from '../sound'
 import { TURN } from '../sports/crokinole-rules'
 import { Flick, Lean } from '../flick'
@@ -12,7 +12,7 @@ type Stage = 'find' | 'scan' | 'tap' | 'nomotion' | 'practice' | 'play'
 /** What the big screen wants this phone to show. mode: swing a pad, tap to catch, or slide a thumb to aim, or golf, which is both, with gentle swings */
 type Cue = { big: string; sub?: string; mode?: 'swing' | 'tap' | 'aim' | 'menu' | 'golf' | 'flick'; min?: number; /** golf: far enough back, in degrees */ zone?: [number, number]; name?: string; color?: string; choices?: { k: string; label: string; sub?: string; on?: boolean }[]; quit?: boolean; buzz?: number | number[]; key?: string }
 let stage: Stage = 'find', link: PhoneLink, room = '', cue: Cue = { big: '' }, me = { name: '', color: '#e4572e' }
-const det = new Detector(), path = new Path(), club = new ClubSwing()
+const det = new Detector(), path = new Path(), club = new ClubSwing(), gentle = new Gentle()
 let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = []
 
 const root = document.body, $ = (id: string) => document.getElementById(id)!
@@ -94,6 +94,9 @@ function motion(e: DeviceMotionEvent) {
   if (spot) { spot = false; root.classList.remove('spot') }
   if (stage !== 'play' && stage !== 'practice' || (cue.mode === 'menu' || cue.mode === 'flick') && stage === 'play') return
   const ev = det.push(t, g, a, holding())
+  if (ev) gentle.threw(t, g); else if (stage === 'play' && cue.mode === 'aim') { // bowling: a soft one still goes, and one too soft is never just ignored
+    const s = gentle.push(t, g, a, holding()); if (s === 'weak') { say('A bit harder'); link.slow({ k: 'pick', c: 'weak' }) } else if (s) { send({ type: 'swing', t, w: s.peak }, t); send({ type: 'confirm', t, tPeak: s.t, peak: s.peak }, t) } if (s) return
+  }
   if (!ev) { if (!holding() && Math.hypot(...g) > det.on * 1.5 && a > 30 && now() - noteT > 1500 && cue.mode !== 'tap') say('Hold the screen as you swing'); return }
   if (stage === 'practice') { if (ev.type === 'confirm' && ev.peak > 480) learned(); return }
   send(ev, t)

@@ -120,7 +120,7 @@ export class Golf {
   /** with several balls going at once: wait after each hole until resume() */ gate = false
   phase: 'tour' | 'walk' | 'aim' | 'hit' | 'roll' | 'show' | 'card' | 'wait' | 'over' = 'tour'
   players: Golfer[]; who: Golfer; n = 0; course!: Course; ball: Flight | null = null; shownAt = -1e9; hitAt = -1e9; until = 0; how: 'in' | 'rest' | 'splash' | 'gone' | 'pick' = 'rest'; power = 0; from: P3 = [0, 0, 0]; bend = 0; heard = false
-  private swingN = -1; private t0 = 0; private twists = new Map<string, number[]>(); private cache = { k: '', v: null as Need | null }; readonly holes: number[]; private emit: (e: GolfEvent) => void; private rnd: () => number; private off: number; private tour: number
+  private swingN = -1; private t0 = 0; private cache = { k: '', v: null as Need | null }; readonly holes: number[]; private emit: (e: GolfEvent) => void; private rnd: () => number; private off: number; private tour: number
   /** off: how far to the side of the tee, so people can stand next to each other */
   constructor(people: { id: string; name: string }[], holes: number[], emit: (e: GolfEvent) => void, t: number, rnd = Math.random, off = 0, tour = 3000) { this.holes = holes; this.emit = emit; this.rnd = rnd; this.off = off; this.tour = tour; this.players = people.map(p => ({ id: p.id, name: p.name, p: [0, 0, 0], strokes: 0, card: holes.map(() => null), done: false, aim: 0, club: 'wedge' })); this.who = this.players[0]; this.start(t) }
   get hole() { return this.course.hole }
@@ -143,7 +143,7 @@ export class Golf {
   swing(id: string, n: number, T: number, t: number) { if (id !== this.who.id || this.phase !== 'aim') return; this.swingN = n; this.phase = 'hit'; this.heard = false; this.power = .5; this.bend = 0; this.hitAt = Math.max(t + 60, Math.min(T, t + 160)); this.from = [...this.who.p] }
   confirm(id: string, n: number, deg: number, twist: number) {
     if (id !== this.who.id || n !== this.swingN || this.phase !== 'hit') return; const c = this.who.club; this.power = strength(c, deg); this.heard = true
-    const r = this.twists.get(id) ?? [], usual = r.length > 2 ? clamp([...r].sort((a, b) => a - b)[r.length >> 1], -40, 40) : 0, d = clamp(twist, -120, 120) - usual; r.push(clamp(twist, -120, 120)); if (r.length > 9) r.shift(); this.twists.set(id, r); this.bend = c === 'putter' ? 0 : Math.sign(d) * clamp((Math.abs(d) - 30) / 60, 0, 1) // only what's beyond a person's own habit
+    this.bend = c === 'putter' ? 0 : Math.sign(twist) * clamp((Math.abs(twist) - 22) / 40, 0, 1) // the same wrist turn bends it the same every time; a small one is only how you swing
   }
   private strike(t: number) {
     const g = this.who, r = () => this.rnd() + this.rnd() + this.rnd() - 1.5, over = Math.max(0, this.power - 1.02), putt = g.club === 'putter'; g.strokes++; this.phase = 'roll'; this.t0 = t

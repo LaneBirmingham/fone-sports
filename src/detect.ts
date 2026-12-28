@@ -41,6 +41,31 @@ export class Detector {
   }
 }
 
+/* ---------- bowling: throws too gentle for the detector above ---------- */
+type Lobe = { g: Vec; peak: number; t: number; a: number; /** the arm came the other way first */ back: boolean }
+/** Someone sitting down, or small, or handed the phone by a hard swinger, throws no faster than others swing back. Speed can't tell those
+ *  apart, so this waits to see what follows: a backswing is followed by something faster, a gentle throw by nothing. */
+export class Gentle {
+  private low = 250; private jolt = 5; private dir: Vec = [0, 0, 0]; private now: Lobe | null = null; private best: Lobe | null = null; private loud = 0; private until = 0
+  /** a real throw went: this is the way it goes, and what follows it means nothing */
+  threw(t: number, g: Vec) { this.dir = g; this.now = this.best = null; this.until = t + 1300 }
+  /** the peak of a gentle throw, or 'weak' for one too soft even for that, which then counts next time */
+  push(t: number, g: Vec, a: number, held: boolean): Lobe | 'weak' | null {
+    const m = len(g), dot = (p: Vec) => (g[0] * p[0] + g[1] * p[1] + g[2] * p[2]) / ((m * len(p)) || 1); if (!held || t < this.until) { this.now = this.best = null; return null }
+    if (m > 60) {
+      if (!this.now || dot(this.now.g) < -.3) this.now = { g, peak: m, t, a, back: !!this.now && this.now.peak > 60 || !!this.best }
+      else { if (m > this.now.peak) { this.now.peak = m; this.now.g = g; this.now.t = t } this.now.a = Math.max(this.now.a, a) }
+      if (!this.best || this.now.peak > this.best.peak * .75) this.best = this.now
+    }
+    const b = this.best; if (!b) return null; if (m > b.peak * .4) this.loud = t
+    const known = len(this.dir) ? (b.g[0] * this.dir[0] + b.g[1] * this.dir[1] + b.g[2] * this.dir[2]) / (b.peak * len(this.dir)) : 0, thrown = b.back && known > -.3 || known > .5
+    if (t - this.loud < (thrown ? 220 : 900) && t - b.t < (thrown ? 600 : 1500)) return null
+    this.now = this.best = null; if (b.a < 2.5 || b.peak < 120) return null // only fiddling with it
+    if (b.peak >= this.low && b.a >= this.jolt && (b.back || known > .5)) { this.dir = b.g; this.until = t + 1300; return b }
+    this.low = Math.min(this.low, b.peak * .8); this.jolt = Math.min(this.jolt, b.a * .8); return 'weak'
+  }
+}
+
 /* ---------- golf: gentle swings, so speed can't decide ---------- */
 /** A club goes back, then comes through. The ball is struck as the phone gets back to where it started, however slowly it's moving,
  *  so a tap-in and a full swing are the same movement. Only the gyro is used, so any grip works. */
@@ -94,7 +119,7 @@ const rot = (q: Quat, v: Vec): Vec => { // rotate v by q
 }
 export class Path {
   private h: { t: number; q: Quat }[] = []
-  push(t: number, q: Quat) { this.h.push({ t, q }); if (this.h.length > 40) this.h.shift() }
+  push(t: number, q: Quat) { this.h.push({ t, q }); if (this.h.length > 90) this.h.shift() }
   private near(t: number) { return this.h.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).q }
   /** -1 swinging straight down, 0 level, 1 straight up */
   rise(t: number) {
@@ -102,10 +127,13 @@ export class Path {
     const a = rot(this.near(t - 45), [0, 1, 0]), b = rot(this.near(t + 30), [0, 1, 0]), d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
     return d < .05 ? 0 : (b[2] - a[2]) / d
   }
-  /** degrees the wrist rolled around the phone's long side during the swing */
+  /** Degrees the wrist rolled around the phone's long side during the swing. An arm goes most of half way round, where one big turn can't
+   *  be told from another, so it adds up the small ones between readings. It stops just past the peak, which has always arrived by then. */
   twist(t: number) {
-    if (this.h.length < 4) return 0
-    const a = this.near(t - 150), b = this.near(t + 40), y = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2], w = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-    let d = 2 * Math.atan2(y, w) * 180 / Math.PI; if (d > 180) d -= 360; if (d < -180) d += 360; return d
+    let sum = 0; for (let i = 1; i < this.h.length; i++) {
+      const p = this.h[i - 1], n = this.h[i], a = p.q, b = n.q, k = Math.min(n.t, t + 15) - Math.max(p.t, t - 180); if (k <= 0) continue
+      const y = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2], w = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; sum += 2 * Math.atan2(w < 0 ? -y : y, Math.abs(w)) * k / (n.t - p.t)
+    }
+    return sum * 180 / Math.PI
   }
 }

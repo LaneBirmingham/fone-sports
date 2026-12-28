@@ -9,7 +9,9 @@ export type BowlingEvent =
 export const LANE_M = { half: .53, head: -5.58, r: .108, back: -7.3 }
 const ROW: [number, number][] = [[0, 0], [-.1524, -.264], [.1524, -.264], [-.3048, -.528], [0, -.528], [.3048, -.528], [-.4572, -.792], [-.1524, -.792], [.1524, -.792], [.4572, -.792]]
 // Everything is drawn at 2.2 times life size, so it plays back slower for the pins to carry the right weight.
-const PACE = .67, STEP = 1 / 120, THROW = 270
+const PACE = .67, STEP = 1 / 120, THROW = 270, BEND = 1.3
+/** Wrist turn in degrees to curve, -1 left to 1 right. The same turn always gives the same curve: nothing is learned and taken off, or a curve meant every time would fade away. The little everyone's wrist does anyway goes straight. */
+export const curve = (deg: number) => Math.sign(deg) * clamp((Math.abs(deg) - 15) / 35, 0, 1)
 
 export type Box = { marks: string[]; total: number | null; done: boolean }
 /** Tenpin scoring for a game of any length; the last frame gets its bonus balls. */
@@ -34,14 +36,16 @@ export class Bowling {
   phase: 'walk' | 'aim' | 'throw' | 'roll' | 'show' | 'wait' | 'over' = 'walk'
   at = 0; bowlers: Bowler[]; readonly frames: number; x = 0; second = false; power = .5; hook = 0; thrownAt = -1e9; releasedAt = -1e9; shownAt = -1e9; count = 0; hits = 0
   pins: { p: number[]; q: number[]; up: boolean; down: boolean; body: any }[] = []; ball = { p: [0, LANE_M.r, .3], q: [0, 0, 0, 1] }
-  private w: any; private b: any; private R: any; private t0 = 0; private acc = 0; private sim = 0; private until = 0; private hist: { t: number; x: number }[] = []; private n = 0; private twists = new Map<string, number[]>(); private gut = 0; private hitAt = 0; private fell = 0; private standing = ROW.map(() => true)
+  private w: any; private b: any; private R: any; private t0 = 0; private acc = 0; private sim = 0; private until = 0; private hist: { t: number; x: number }[] = []; private n = 0; private gut = 0; private hitAt = 0; private fell = 0; private standing = ROW.map(() => true)
   private emit: (e: BowlingEvent) => void; private rnd: () => number
   constructor(R: any, people: { id: string; name: string }[], frames: number, _t: Timing, emit: (e: BowlingEvent) => void, t: number, rnd = Math.random) { this.R = R; this.bowlers = people.map(p => ({ id: p.id, name: p.name, rolls: [] })); this.frames = frames; this.emit = emit; this.rnd = rnd; this.turn(t) }
+  /** people waiting for a go: less of what isn't bowling */ private get turns() { return this.bowlers.length > 1 }
+  /** ms from the back of the path up to the line */ get walking() { return this.turns ? 550 : 850 }
   get who() { return this.bowlers[this.at] }
   get frame() { return card(this.who.rolls, this.frames).findIndex(f => !f.done) }
   get standingCount() { return this.standing.filter(Boolean).length }
 
-  private turn(t: number) { this.standing = ROW.map(() => true); this.second = false; this.rack(); this.x = 0; this.phase = 'walk'; this.until = t + 900; this.emit({ type: 'turn', b: this.who, frame: this.frame, second: false }) }
+  private turn(t: number) { this.standing = ROW.map(() => true); this.second = false; this.rack(); this.x = 0; this.phase = 'walk'; this.until = t + this.walking; this.emit({ type: 'turn', b: this.who, frame: this.frame, second: false }) }
   private rack() {
     const R = this.R; this.w?.free(); const w = this.w = new R.World({ x: 0, y: -9.81, z: 0 }); w.timestep = STEP; w.integrationParameters.numSolverIterations = 8
     w.createCollider(R.ColliderDesc.cuboid(4, .1, 12).setTranslation(0, -.1, -5).setFriction(.12).setRestitution(.1))
@@ -62,21 +66,25 @@ export class Bowling {
     this.n = n; this.power = .5; this.hook = 0; this.phase = 'throw'; this.thrownAt = t; this.emit({ type: 'throw', n })
   }
   confirm(id: string, n: number, power: number, twist: number) {
-    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && this.phase !== 'roll') return; this.power = power
-    // Everyone's wrist rolls a bit on the way through. Only what's beyond their own habit bends the ball.
-    const r = this.twists.get(id) ?? [], usual = r.length > 2 ? clamp([...r].sort((a, b) => a - b)[r.length >> 1], -22, 22) : 0, d = clamp(twist, -120, 120) - usual; r.push(clamp(twist, -120, 120)); if (r.length > 9) r.shift(); this.twists.set(id, r)
-    this.hook = Math.sign(d) * clamp((Math.abs(d) - 14) / 55, 0, 1)
+    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && this.phase !== 'roll') return; this.power = power; this.hook = curve(twist)
+  }
+  /** how far a curve takes it sideways by the pins */
+  private drift(v: number) { const T = (-LANE_M.head - .3) / v - .45; return this.hook * BEND * (T * T / 2 + .45 * T / 2 + .034) }
+  /** A ball that would only just miss everything still clips one. */
+  private kind(x: number, a: number, v: number) {
+    const L = -LANE_M.head - .1, end = x + Math.tan(a) * L + this.drift(v), off = this.pins.filter(p => p.up).map(p => p.p[0] - end).sort((p, q) => Math.abs(p) - Math.abs(q))[0] ?? 0, gap = Math.abs(off) - .14
+    return gap > 0 && gap < .13 ? a + Math.sign(off) * gap / L : a
   }
   private release(t: number) {
-    const R = this.R, g = () => this.rnd() + this.rnd() + this.rnd() - 1.5, wild = 1 + Math.max(0, this.power - .82) * 4, v = lerp(4.9, 7.2, this.power), a = g() * .032 * wild
-    this.b = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(this.x + g() * .012 * wild, LANE_M.r, -.1).setLinvel(Math.sin(a) * v, 0, -Math.cos(a) * v).setAngvel({ x: -v / LANE_M.r, y: 0, z: 0 }).setCcdEnabled(true))
-    this.w.createCollider(R.ColliderDesc.ball(LANE_M.r).setMass(3).setFriction(.12).setRestitution(.2), this.b); this.phase = 'roll'; this.releasedAt = this.t0 = t; this.acc = 0; this.sim = 0; this.emit({ type: 'release', kmh: Math.round(v * 3.6), hook: this.hook })
+    const R = this.R, g = () => this.rnd() + this.rnd() + this.rnd() - 1.5, wild = 1 + Math.max(0, this.power - .82) * 4, v = lerp(4.9, 7.2, this.power), x = this.x + g() * .012 * wild, a = this.kind(x, g() * .02 * wild, v)
+    this.b = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, LANE_M.r, -.1).setLinvel(Math.sin(a) * v, 0, -Math.cos(a) * v).setAngvel({ x: -v / LANE_M.r, y: 0, z: 0 }).setCcdEnabled(true))
+    this.w.createCollider(R.ColliderDesc.ball(LANE_M.r).setMass(3 + 3.3 * Math.abs(this.hook) /* a curling ball drives on through */).setFriction(.12).setRestitution(.2), this.b); this.phase = 'roll'; this.releasedAt = this.t0 = t; this.acc = 0; this.sim = 0; this.emit({ type: 'release', kmh: Math.round(v * 3.6), hook: this.hook })
   }
   private step() {
     const b = this.b; this.sim += STEP; let p = b.translation(), v = b.linvel()
     if (!this.hitAt) {
       if (this.gut) { const x = this.gut * .73; b.setLinvel({ x: clamp((x - p.x) * 7, -1.4, 1.4), y: v.y, z: v.z }, true) }
-      else { b.setLinvel({ x: v.x + this.hook * .95 * STEP * clamp(this.sim / .45, 0, 1), y: v.y, z: v.z }, true); if (Math.abs(p.x) > LANE_M.half - .01 && p.z > LANE_M.head + .2) { this.gut = Math.sign(p.x); this.emit({ type: 'gutter', side: this.gut }) } }
+      else { b.setLinvel({ x: v.x + this.hook * BEND * STEP * clamp(this.sim / .45, 0, 1), y: v.y, z: v.z }, true); if (Math.abs(p.x) > LANE_M.half - .01 && p.z > LANE_M.head + .2) { this.gut = Math.sign(p.x); this.emit({ type: 'gutter', side: this.gut }) } }
     }
     this.w.step()
     for (const q of this.pins) if (q.body) { const r = q.body.rotation(), a = q.body.translation(); q.p = [a.x, a.y, a.z]; q.q = [r.x, r.y, r.z, r.w] }
@@ -100,7 +108,7 @@ export class Bowling {
     if (this.phase === 'throw' && t >= this.thrownAt + THROW) this.release(t)
     if (this.phase === 'roll' || this.phase === 'show' && t < this.shownAt + 900 && this.b) {
       const want = (t - this.t0) / 1000 * PACE; let k = 0; while (this.sim < want && k++ < 40) this.step(); if (k >= 40) this.t0 = t - this.sim / PACE * 1000
-      if (this.phase === 'roll' && (this.hitAt ? this.sim > this.hitAt + .75 && (this.fell === this.standingCount && this.pins.every(q => !q.body || this.isDown(q)) || this.still()) || this.sim > this.hitAt + 2 : this.ball.p[2] < -6.6 || this.sim > 3)) this.result(t)
+      if (this.phase === 'roll' && (this.hitAt ? this.sim > this.hitAt + (this.turns ? .5 : .75) && (this.fell === this.standingCount && this.pins.every(q => !q.body || this.isDown(q)) || this.still()) || this.sim > this.hitAt + 2 : this.ball.p[2] < -6.6 || this.sim > 3)) this.result(t)
     }
     if (this.phase === 'show' && t >= this.until) this.next(t)
   }
@@ -108,13 +116,13 @@ export class Bowling {
     const was = this.standingCount, pins = this.fell; this.standing = this.standing.map((s, i) => s && !this.pins[i].down); const left = this.standingCount, me = this.who, first = was === 10; me.rolls.push(pins); this.count = pins
     const strike = first && !left && !this.second, spare = !strike && !left; let streak = 0; for (let i = me.rolls.length - 1; strike && i >= 0 && me.rolls[i] === 10; i--) streak++
     const up = this.standing.map((s, i) => s ? i : -1).filter(i => i >= 0), split = first && !this.standing[0] && up.length > 1 && up.length < 5 && this.gap(up)
-    this.phase = 'show'; this.shownAt = t; this.until = t + (strike || spare ? 2600 : 1700); this.emit({ type: 'result', pins, left, strike, spare, streak, split, gutter: !!this.gut && !pins })
+    this.phase = 'show'; this.shownAt = t; this.until = t + (this.turns ? strike || spare ? 1900 : 950 : strike || spare ? 2600 : 1700); this.emit({ type: 'result', pins, left, strike, spare, streak, split, gutter: !!this.gut && !pins })
   }
   private gap(up: number[]) { const seen = [up[0]]; for (const i of seen) for (const j of up) if (!seen.includes(j) && Math.hypot(ROW[i][0] - ROW[j][0], ROW[i][1] - ROW[j][1]) < .32) seen.push(j); return seen.length < up.length }
   private next(t: number) {
     const me = this.who, f = card(me.rolls, this.frames), before = f.findIndex(x => !x.done), mid = before >= 0 && f[before].marks.length > 0
     if (mid) { // same person again: second ball, or a bonus ball in the last frame
-      const fresh = !this.standingCount; if (fresh) this.standing = ROW.map(() => true); this.second = !fresh; this.rack(); this.phase = 'walk'; this.until = t + 650; this.emit({ type: 'turn', b: me, frame: before, second: this.second }); return
+      const fresh = !this.standingCount; if (fresh) this.standing = ROW.map(() => true); this.second = !fresh; this.rack(); this.phase = 'walk'; this.until = t + (this.turns ? 400 : 650); this.emit({ type: 'turn', b: me, frame: before, second: this.second }); return
     }
     if (this.at === this.bowlers.length - 1 && before < 0) { this.phase = 'over'; this.emit({ type: 'end' }); return }
     if (this.gate && this.at === this.bowlers.length - 1) { this.phase = 'wait'; return }
