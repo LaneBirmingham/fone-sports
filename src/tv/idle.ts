@@ -1,13 +1,13 @@
 import type { Todo } from './sport'
 type Q = number[]
-/** A phone put down in the middle of its go would hold everyone up. Never for someone holding it and thinking: a hand always wanders a little, a table doesn't. */
+/** A phone put down in the middle of its go would hold everyone up. Never for someone holding it and thinking: a hand always trembles a little, a table doesn't. */
 export const ASK = 20000, PLAY = 40000
-const TILT = Math.cos(1 * Math.PI / 180) // two degrees apart. In 5 s the steadiest hand we have a recording of moved 2.6
+const TILT = 2 * Math.PI / 360 // two degrees from how it lay. Two real phones stayed within that for up to 30 s in somebody's hand, so the phone also says when it trembles
 export class Idle {
   private pose = new Map<string, Q>(); private stirT = new Map<string, number>(); private from = new Map<string, number>(); private busy = new Map<string, number>(); /** their go plays itself, until it's someone else's or they stir */ passed: string | null = null; /** who everyone is waiting for */ on: string | null = null
   /** a touch, or a button */
   stir(phone: string, t: number) { this.stirT.set(phone, t) }
-  moved(phone: string, q: Q, t: number) { const p = this.pose.get(phone); if (!p || Math.abs(p.reduce((a, v, i) => a + v * q[i], 0)) < TILT) { this.pose.set(phone, q); this.stirT.set(phone, t) } }
+  moved(phone: string, q: Q, t: number) { const p = this.pose.get(phone); if (!p || Math.min(Math.hypot(...p.map((v, i) => v - q[i])), Math.hypot(...p.map((v, i) => v + q[i]))) > TILT) { this.pose.set(phone, q); this.stirT.set(phone, t) } }
   /** todo: whose go it is. here: the players whose phones are awake */
   tick(todo: Todo[], here: { id: string; phone: string }[], t: number) {
     const phone = (id: string) => here.find(p => p.id === id)?.phone, go = todo.filter(d => phone(d.id)), since = (id: string) => Math.max(this.from.get(id) ?? t, this.stirT.get(phone(id)!) ?? 0); this.on = null

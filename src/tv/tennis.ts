@@ -40,7 +40,7 @@ export class TennisView implements Sport {
   private team(s: Side) { return [...new Set(this.G.team(s).map(b => this.names.get(b)!.name))].join(' + ') }
   private human(s: Side) { return this.G.team(s).some(b => b.owner) }
   private on(e: TennisEvent) {
-    const x = this.x, S = x.stage, t = performance.now(), G = this.G
+    const x = this.x, S = x.stage, t = x.now(), G = this.G
     if (e.type === 'toss') sfx.whoosh(.1)
     if (e.type === 'hit') { this.hitT = t
       const p = G.ball(t); sfx.hit(e.power); S.pow(p, .22 + e.q * .2 + (e.fast ? .2 : 0)); if (e.fast) { S.shake(.09, this.half(e.b.side)); S.zoom(3, this.half(e.b.side)); sfx.crack(.8) } if (e.q > .8) S.burst(p, { n: 9, colors: ['#fffbe0', '#e3ee4a'], speed: 2.4, up: 1.2, size: .06, life: 260 })

@@ -58,28 +58,32 @@ export async function start() {
   const info = await fetch('api/info').then(r => r.json()).catch(() => ({})); taping = !!info.rec; const url = new URL(info.url || document.baseURI); url.search = `?j=${room}`; url.hash = ''
   const c = document.createElement('canvas'); await QRCode.toCanvas(c, url.href, { width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2b1d14', light: '#fffdf6' } }); const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
   $('url').hidden = !info.home; $('url').textContent = url.host + url.pathname.replace(/\/$/, ''); $('lobby').dataset.url = url.href
-  link = new TvLink(room, { msg, join: id => { const p = phone(id); if (p) { p.on = true; p.heard = now(); p.hid = 0; p.sent = ''; you(p) } }, leave: id => { const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').innerHTML = '<div><h2>Playing on another screen</h2><button>Play here</button></div>'; $('off').querySelector('button')!.onclick = () => location.reload(); keys.rest() } })
+  link = new TvLink(room, { msg, join: id => { rec({ join: id }); const p = phone(id); if (p) { p.on = true; p.heard = now(); p.sent = ''; you(p) } }, leave: id => { rec({ leave: id }); const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').innerHTML = '<div><h2>Playing on another screen</h2><button>Play here</button></div>'; $('off').querySelector('button')!.onclick = () => location.reload(); keys.rest() } })
   $('wake').onclick = () => { unlock(); $('wake').hidden = true; document.documentElement.requestFullscreen?.().catch(() => {}); tune() }
   addEventListener('pointerdown', () => { unlock(); setTimeout(tune, 200) }); document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.onclick = () => { key(b.dataset.k!); b.blur() }); document.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.onclick = () => { intro(b.dataset.g as Game); b.blur() })
-  addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; unlock(); setTimeout(tune, 200); $('wake').hidden = true; const k = e.key === ' ' ? 'enter' : e.key.toLowerCase(); if (k === 'enter' || k.startsWith('arrow')) e.preventDefault(); if (mode === 'intro' && $('off').hidden || !keys.key(k)) key(k) })
+  addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; unlock(); setTimeout(tune, 200); $('wake').hidden = true; const k = e.key === ' ' ? 'enter' : e.key.toLowerCase(); const clips = mode === 'intro' && $('off').hidden; if (clips && k === 'enter' && (e.target as Element).closest?.('button')) return /* it clicks by itself */; if (k === 'enter' || k.startsWith('arrow')) e.preventDefault(); if (clips || !keys.key(k)) key(k) })
   let still = 0; const stir = (ms = 2500) => { document.body.classList.remove('idle'); clearTimeout(still); still = setTimeout(() => { document.body.classList.add('idle'); keys.idle() }, ms) as any }; addEventListener('pointermove', () => stir()); stir()
   keys = new Keys(() => document.querySelector<HTMLElement>(!$('off').hidden ? '#off button' : mode === 'lobby' && active().length ? `#pick [data-g=${game}]` : mode === 'end' ? '#end button' : mode === 'play' ? '#hold:not([hidden]) button' : '#none'), () => stir(6000))
   $('hold').querySelector('button')!.onclick = () => idle.on && idle.pass(now()); $('end').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('[data-e]'); if (b) b.dataset.e === 'again' ? intro(game) : lobby() }
   const wake = () => (navigator as any).wakeLock?.request('screen').catch(() => {}); wake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
   let prev = now(); const loop = () => { requestAnimationFrame(loop); const t = now(); frame(t, Math.min(100, t - prev)); prev = t }; loop(); setInterval(sweep, 500); setInterval(() => { fetch('api/info').catch(() => {}) }, 240000); // Shartifacts stops a backend after 15 minutes without a request, and an open socket doesn't count
   void loadPhysics()
-  ;(window as any).fs = { phones, people, timing, get view() { return view }, get check() { return check }, get how() { return how }, get mode() { return mode }, get game() { return game }, link, key, stage, bodies, locals }
+  ;(window as any).fs = { phones, people, timing, get view() { return view }, get check() { return check }, get how() { return how }, get idle() { return idle }, get mode() { return mode }, get game() { return game }, link, key, stage, bodies, locals }
 }
 const tune = () => music((mode === 'lobby' || mode === 'intro') && !quiet)
 function key(k: string) {
-  const g = ORDER[+k - 1]; if (g) intro(g); else if (k === 'enter') mode === 'intro' ? begin() : mode === 'end' ? intro(game) : mode === 'lobby' ? intro(game) : mode === 'play' && view?.skip?.()
-  else if (k === 'c') startCheck(); else if (k === 'v') versus = !versus; else if (k === 'b') together = keep('fs-together', !together); else if (k === 'g') guides = keep('fs-guides', !guides); else if (k === 'arrowright') how?.go(1); else if (k === 'arrowleft') how?.go(-1); else if (k === 'q') quick = !quick; else if (k === 'l' || k === 'escape') lobby(); else if (k === 'd') diag = !diag; else if (k === 'm') { quiet = !quiet; mute(quiet); tune() } else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
+  const g = ORDER[+k - 1]; if (g) intro(g); else if (k === 'enter') mode === 'intro' ? press('next') : mode === 'end' ? intro(game) : mode === 'lobby' ? intro(game) : mode === 'play' && view?.skip?.()
+  else if (k === 'c') startCheck(); else if (k === 'v') versus = !versus; else if (k === 'b') together = keep('fs-together', !together); else if (k === 'g') guides = keep('fs-guides', !guides); else if (k === 'arrowright') press('next'); else if (k === 'arrowleft') press('back'); else if (k === 's') void begin(); else if (k === 'q') quick = !quick; else if (k === 'l' || k === 'escape') lobby(); else if (k === 'd') diag = !diag; else if (k === 'm') { quiet = !quiet; mute(quiet); tune() } else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
 }
 
 /* ---------- who's here ---------- */
+/** whoever has waited longest for a place gets the next one */
+const first = (id: string) => ([...full].find(([, t]) => now() - t < 2500)?.[0] ?? id) === id
+function turnAway(id: string) { if (now() - (full.get(id) ?? -1e9) > 900) { full.set(id, now()); link.send(id, { k: 'cue', c: { big: 'The game is full', sub: 'Four can play. You’re in when someone leaves', mode: 'menu' } }) } return null }
 function phone(id: string): Phone | null {
   let p = phones.get(id); if (p) return p
-  if (people.length >= 4) { const gone = [...phones.values()].find(q => !q.on && now() - q.goneAt > 3000 && mode !== 'play' && mode !== 'intro'); if (!gone) { if (now() - (full.get(id) ?? -1e9) > 900) { full.set(id, now()); link.send(id, { k: 'cue', c: { big: 'The game is full', sub: 'Four can play. You’re in when someone leaves', mode: 'menu' } }) } return null } forget(gone.id) }
+  if (people.length >= 4) { const gone = [...phones.values()].find(q => !q.on && now() - q.goneAt > 3000 && mode !== 'play' && mode !== 'intro'); if (!gone || !first(id)) return turnAway(id); forget(gone.id) } else if (!first(id)) return turnAway(id)
+  full.delete(id)
   p = { id, on: true, goneAt: 0, ready: false, q: null, qAt: 0, yaw: null, feel: null, n: -1, delays: [], peak: 0, peakN: -1, gripN: -1, flickN: -1, seq: 0, sent: '', actor: '', actorT: 0, heard: now(), hid: 0, touched: 0, left: false }; phones.set(id, p); add(id, id); sfx.join(); return p
 }
 function add(id: string, ph: string) {
@@ -102,15 +106,19 @@ function forget(ph: string) { for (const w of people.filter(p => p.phone === ph)
 const mine = (ph: string) => people.filter(p => p.phone === ph), you = (p: Phone) => { const w = mine(p.id)[0]; if (w) link.send(p.id, { k: 'you', name: w.name, color: w.color, known: p.ready, fit: w.fit, taken: people.filter(q => q !== w).map(q => part(q.fit, 5)) }) }
 /** in a pocket or with its screen off: connected, but nothing comes from it. One lying on a table still says how it lies, 60 times a second */
 const asleep = (p: Phone) => p.on && p.ready && (p.hid > 0 && now() - p.hid > 1000 || now() - p.heard > 5000)
-const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || p.left || asleep(p) || !p.on && now() - p.goneAt > 4000 }
-/** the phones playing this game, not counting any that stepped out */
-const playing = () => [...phones.values()].filter(p => !p.left && cast.some(w => w.phone === p.id))
-const active = () => people.filter(w => { const p = phones.get(w.phone); return p?.on && p.ready })
+const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || p.left || asleep(p) || !p.on && (p.hid > 0 || now() - p.goneAt > 4000) }
+/** the phones in this game, or watching its clips, not counting any that stepped out */
+const playing = () => [...phones.values()].filter(p => !p.left && (mode === 'intro' ? p.ready : cast.some(w => w.phone === p.id)))
+const active = () => people.filter(w => { const p = phones.get(w.phone); return p?.on && p.ready && !p.left })
+/** with nobody else there to hold up, a go waits for as long as it takes */
+const alone = (p?: Phone) => !playing().some(q => q !== p && q.on && !asleep(q))
 
+/** the slower copy of something a phone sent both ways: that one, or one from before it */
+const again = (n: number, last: number) => n <= last && last - n < 1000
 function msg(id: string, m: Msg) {
   const p = phone(id); if (!p) return; const t = now(); if (m.k !== 'hid' && m.k !== 'hello') p.heard = t; if (m.k !== 'm' && m.k !== 'hid' && m.k !== 'hello') { p.touched = t; idle.stir(id, t) }
   switch (m.k) {
-    case 'm': if (m.s < p.seq && p.seq - m.s < 500) return; p.seq = m.s; p.q = m.q; p.qAt = t; if (p.hid && t - p.hid > 500) p.hid = 0; idle.moved(id, m.q, t); if (m.h) { p.touched = t; idle.stir(id, t) } p.feel = m.b === undefined ? null : { back: m.b, far: m.f ?? m.b, speed: m.w, held: !!m.h }; if (p.yaw === null) p.yaw = yawOf(m.q); return
+    case 'm': if (m.s < p.seq && p.seq - m.s < 500) return; p.seq = m.s; p.q = m.q; p.qAt = t; if (p.hid && t - p.hid > 500) p.hid = 0; idle.moved(id, m.q, t); if (m.h) p.touched = t; if (m.h || m.u) idle.stir(id, t); p.feel = m.b === undefined ? null : { back: m.b, far: m.f ?? m.b, speed: m.w, held: !!m.h }; if (p.yaw === null) p.yaw = yawOf(m.q); return
     case 'hid': p.hid = m.on ? t : 0; if (!m.on) p.heard = t; return
     case 'hello': if (!m.ready) p.left = false; p.hid = m.hid ? p.hid || t : 0; if (!m.hid) p.heard = t; p.ready ||= m.ready; if (ok(m.fit) && mine(id)[0]) dress(mine(id)[0], m.fit); p.sent = ''; you(p); rec({ hello: m, id }); return
     case 'ready': p.ready = true; p.sent = ''; sfx.join(); stage.confetti([0, 4, 2], 30, 4); return
@@ -118,24 +126,27 @@ function msg(id: string, m: Msg) {
     case 'pick': choose(p, m.c); return
     case 'fit': if (ok(m.f) && mine(id)[0]) { dress(mine(id)[0], m.f); sfx.tick() } return
     case 'aim': if (mode === 'play') m.r ? view!.slide?.(who(id) ?? '', m.d) : view!.aim?.(who(id) ?? '', m.d, t); return
-    case 'flick': { if (m.n === p.flickN) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
-    case 'grip': if (m.n === p.gripN) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
+    case 'flick': { if (again(m.n, p.flickN)) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
+    case 'grip': if (again(m.n, p.gripN)) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
     case 'sw': {
-      if (m.n === p.n) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
+      if (again(m.n, p.n)) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
-    case 'pk': { if (m.n === p.peakN) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
+    case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
   }
 }
 const who = (ph: string) => phones.get(ph)?.left ? null : view?.actor(ph) ?? null
 function choose(p: Phone, c: string) {
-  if (mode === 'play') { if (c === 'quit') { if (p.left || !playing().some(q => q !== p && (q.on || now() - q.goneAt < 20000))) lobby(); else p.left = true } else if (c === 'in') p.left = false; else if (c === 'skip') { if (idle.on && playing().includes(p) && who(p.id) !== idle.on) idle.pass(now()) } else { const w = who(p.id); if (w) view!.pick?.(w, c) } p.sent = ''; return }
-  if (c in GAMES) intro(c as Game); else if (c === 'len') quick = !quick; else if (c === 'vs') versus = !versus; else if (c === 'tog') together = keep('fs-together', !together); else if (c === 'guides') guides = keep('fs-guides', !guides); else if (c === 'again') intro(game); else if (c === 'lobby' || c === 'quit') lobby(); else if (c === 'go') begin(); else if (c === 'next' || c === 'back') { how?.go(c === 'next' ? 1 : -1); sfx.tick() }
+  if (c === 'in') { p.left = false; p.sent = ''; return }
+  if (c === 'quit' && (mode === 'play' || mode === 'intro')) { if (playing().some(q => q !== p && now() - q.heard < 20000)) p.left = true; else lobby(); p.sent = ''; return }
+  if (mode === 'play') { if (c.startsWith('skip:')) { if (c === 'skip:' + idle.on && playing().includes(p) && who(p.id) !== idle.on) idle.pass(now()) } else { const w = who(p.id); if (w) view!.pick?.(w, c) } p.sent = ''; return }
+  if (mode === 'intro') { const [k, n] = c.split(':'); if (c === 'go' || (k === 'next' || k === 'back') && n) press(k, n ? +n : undefined); p.sent = ''; return } // a late tap on the menu before this one is no reason to start over
+  if (c in GAMES) intro(c as Game); else if (c === 'len') quick = !quick; else if (c === 'vs') versus = !versus; else if (c === 'tog') together = keep('fs-together', !together); else if (c === 'guides') guides = keep('fs-guides', !guides); else if (c === 'again') intro(game); else if (c === 'lobby' || c === 'quit') lobby()
   else if (c === 'mate' && people.length < 4) { add(p.id + '~' + Math.random().toString(36).slice(2, 5), p.id); sfx.join() } else if (c === 'solo') { for (const w of mine(p.id).slice(1)) drop(w.id) } p.sent = ''
 }
 function sweep() {
-  const t = now(); if (mode !== 'play') for (const p of [...phones.values()]) if (!p.on && t - p.goneAt > 45000) forget(p.id)
-  if (mode === 'play' && playing().every(p => !p.on)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (audible()) $('wake').hidden = true
+  const t = now(), all = [...phones.values()], here = playing(), out = (p: Phone) => !p.on || asleep(p); if (mode !== 'play' && mode !== 'intro') for (const p of all) if (!p.on && t - p.goneAt > 45000) forget(p.id) // the clips star whoever was here when they began, and wait as long as it takes
+  if ((mode === 'play' || mode === 'intro') && (here.every(p => !p.on) || here.every(out) && !all.every(out) /* someone who isn't in it is waiting */)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (mode === 'intro') how?.meet(active()); if (audible()) $('wake').hidden = true
 }
 
 /* ---------- moving between screens ---------- */
@@ -153,8 +164,10 @@ function intro(g: Game) {
 async function toIntro(g: Game) {
   clear(); game = g; mode = 'intro'; stage.yard.use(g); for (const b of bodies.values()) b.show(false); $('intro').innerHTML = ''; sfx.go(); tune(); if (g === 'bowling') { stage.shot([4, 4, 9], [0, .6, -6], 40, 0); await loadPhysics(); if (mode !== 'intro' || game !== g || how) return }
   const a = active(); if (!a.length) { lobby(); return } const out = g === 'tennis' ? a.filter(p => a.find(q => q.phone === p.phone) !== p) : []; if (out.length) say('', `Tennis needs a phone each. ${and(out)} ${out.length > 1 ? 'sit' : 'sits'} this one out`, 7000)
-  stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, new Set(a.map(p => p.phone)).size, $('intro'), GAMES[g].name, k => k === 'go' ? void begin() : how?.go(k === 'next' ? 1 : -1))
+  stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, $('intro'), GAMES[g].name, () => void begin())
 }
+/** Next, Back or Skip on the clips, from a phone or here. on: the section that was up when it was pressed. */
+function press(k: string, on?: number) { if (mode === 'intro' && how?.press(k, on)) sfx.tick() }
 async function begin() {
   if (mode !== 'intro') return; const a = active().map(p => ({ ...p })), g = game; if (!a.length) { lobby(); return } if (g === 'bowling') await loadPhysics(); if (mode !== 'intro' || game !== g) return
   wipe(() => play(a, g))
@@ -163,7 +176,7 @@ function play(a: Who[], g: Game) {
   clear(); cast = a; mode = 'play'; for (const b of bodies.values()) b.show(false)
   const seen = new Set<string>(), one = a.filter(p => !seen.has(p.phone) && seen.add(p.phone)), group = g === 'tennis' ? one : a // tennis is everyone at once, so it's one player a phone
   for (const p of group) bodies.get(p.id)!.show(true)
-  const x: Ctx = { stage, timing, people: group, quick, versus, body: id => bodies.get(id)!, local: i => locals[i], live: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p?.q && p.yaw !== null && now() - p.qAt < 400 ? racketFrom(p.q, p.yaw) : null }, feel: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p && now() - p.qAt < 400 ? p.feel : null }, away: id => away(id) || idle.passed === id, patience: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return idle.passed === id ? 600 : p?.left ? 1500 : 6000 }, say, tip, get guides() { return guides }, meter, together, wipe: f => wipe(() => { hush(); if (view === v) f() }), reply: (id, r) => { const w = a.find(q => q.id === id); if (r.hit && r.snd !== 'point' && !away(id) && idle.passed !== id) hints.got(id); if (w && who(w.phone) === id) link.send(w.phone, { k: 'res', id: ++resId, ...r }) }, log: rec }
+  const x: Ctx = { now, stage, timing, people: group, quick, versus, body: id => bodies.get(id)!, local: i => locals[i], live: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p?.q && p.yaw !== null && now() - p.qAt < 400 ? racketFrom(p.q, p.yaw) : null }, feel: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p && now() - p.qAt < 400 ? p.feel : null }, away: id => away(id) || idle.passed === id, patience: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return idle.passed === id ? 600 : alone(p) ? Infinity : p?.left ? 1500 : p?.on ? 10000 /* time to unlock it again */ : 6000 }, say, tip, get guides() { return guides }, meter, together, wipe: f => wipe(() => { hush(); if (view === v) f() }), reply: (id, r) => { const w = a.find(q => q.id === id); if (r.hit && r.snd !== 'point' && !away(id) && idle.passed !== id) hints.got(id); if (w && who(w.phone) === id) link.send(w.phone, { k: 'res', id: ++resId, ...r }) }, log: rec }
   const v = view = new GAMES[g].view(x, now()); rec({ begin: g, people: group.length, quick, versus }); tune()
 }
 function finish() {
@@ -215,12 +228,12 @@ function cueFor(p: Phone): Cue | null {
   if (!p.ready) return null; const ws = mine(p.id), many = [...phones.values()].filter(q => q.on && q.ready).length > 1
   const len = { k: 'len', label: quick ? 'Game length: quick' : 'Game length: full', sub: 'Tap to change' }, vs = many ? [{ k: 'vs', label: versus ? 'Tennis: against each other' : 'Tennis: same team', sub: 'Tap to change' }, { k: 'tog', label: together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns', sub: 'Tap to change' }] : [], aid = { k: 'guides', label: guides ? 'Swing guides on' : 'Swing guides off', sub: 'Green shows when to swing' }, mate = ws.length > 1 ? [{ k: 'solo', label: 'Just me again', sub: `Sharing with ${ws.slice(1).map(w => w.name).join(', ')}` }] : [], more = people.length < 4 ? [{ k: 'mate', label: 'Add a mate', sub: 'Pass this phone around' }] : []
   if (mode === 'lobby') return { mode: 'menu', big: 'Pick a game', sub: '', choices: [...ORDER.map(k => ({ k, label: GAMES[k].name })), { k: 'look', label: 'Your look', sub: 'Hat, hair and shirt' }, len, ...vs, aid, ...more, ...mate], key: 'lobby' }
-  if (mode === 'intro') return { mode: 'menu', big: how?.now.title ?? GAMES[game].name, sub: 'Watch the big screen', quit: true, choices: [{ k: 'go', label: !how || how.last ? 'Play' : 'Skip', sub: !how || how.last ? undefined : 'Straight to the game' }, ...how && how.steps.length > 1 ? [{ k: 'back', label: 'Back' }, { k: 'next', label: 'Next' }] : []], key: 'intro' + game }
+  if (p.left) return { mode: 'menu', big: 'You left', sub: 'The others are playing on', choices: [{ k: 'in', label: 'Get back in' }], key: 'left' }
+  if (mode === 'intro') { const n = how?.step ?? 0, all = how?.steps.length ?? 1, last = n === all - 1; return { mode: 'menu', big: how?.now.title ?? GAMES[game].name, sub: how ? `${n + 1} of ${all} on the big screen` : 'Watch the big screen', quit: true, choices: how ? [{ k: 'next:' + n, label: last ? 'Play' : 'Next', sub: last ? 'Start the game' : 'When you’re ready' }, ...n ? [{ k: 'back:' + n, label: 'Back' }] : [], ...last ? [] : [{ k: 'go', label: 'Skip to the game' }]] : [], key: 'intro' + game } }
   if (mode === 'end') return { mode: 'menu', big: ws.some(w => winners.split(' + ').includes(w.name)) ? 'You win!' : botWon ? 'So close' : 'Good game', sub: '', choices: [{ k: 'again', label: 'Play again' }, { k: 'lobby', label: 'Pick another game' }, len], key: 'end' }
   if (mode === 'check') return { mode: 'swing', big: 'Swing check', sub: 'Follow the big screen', quit: true, key: 'check' }
-  if (p.left) return { mode: 'menu', big: 'You’re out', sub: 'The others are playing on', choices: [{ k: 'in', label: 'Get back in' }], key: 'left' }
   const far = [GAMES[game].name, view!.progress?.()].filter(Boolean).join('. '), id = who(p.id); if (!id) return { mode: 'tap', big: 'You’re in the next one', sub: far, key: 'wait' }
-  if (idle.on && id !== idle.on && !idle.passed && playing().includes(p)) return { mode: 'menu', big: `Waiting for ${people.find(q => q.id === idle.on)?.name}`, sub: 'Their phone has been put down', choices: [{ k: 'skip', label: 'Skip their turn' }], quit: true, key: 'hold' }
+  if (idle.on && !view!.todo?.().some(d => d.id === id) /* with nothing to do themselves */) return { mode: 'menu', big: `Waiting for ${people.find(q => q.id === idle.on)?.name}`, sub: 'Their phone hasn’t moved for a while', choices: [{ k: 'skip:' + idle.on, label: 'Skip their turn' }], quit: true, key: 'hold' }
   const w = people.find(q => q.id === id), c = view!.cue(id); if (p.actor !== id) { p.actorT = p.actor ? now() : -1e9; p.actor = id }
   return { ...c, name: w?.name, color: c.color ?? w?.color, ...(ws.length > 1 && now() - p.actorT < 3800 && c.key !== 'w' ? { big: `${w?.name}’s turn`, sub: 'Pass the phone over', key: 'pass' + id } : {}) }
 }
@@ -231,7 +244,7 @@ const TURNS: Game[] = ['bowling', 'golf', 'crokinole'] // where nothing happens 
 const SPOTS = [[-3.1, 1.5], [3.1, 1.5], [-4.6, .6], [4.6, .6]]
 function frame(t: number, dt: number) {
   wiping(t); check?.tick(t); if (mode === 'play') { view!.tick(t, dt); if (view!.over && !endT) endT = t; if (view!.over && t - endT > 1600) wipe(() => { endT = 0; finish() }) } else endT = mode === 'end' ? endT : 0
-  if (mode === 'intro' && how) { how.tick(t, dt); if (how.done) void begin() }
+  if (mode === 'intro' && how) how.tick(t, dt)
   if (mode === 'lobby' || mode === 'check') {
     people.forEach((w, i) => { const p = phones.get(w.phone)!, own = w.id === w.phone, q = own && p.q && p.yaw !== null && t - p.qAt < 400 ? racketFrom(p.q, p.yaw + Math.PI) : null, [x, z] = SPOTS[i]; bodies.get(w.id)!.set({ x, z, yaw: -x * .09, pose: q ? POSE.stand : t - (changed.get(w.id) ?? -1e9) < 760 ? jump(POSE.cheer, t - changed.get(w.id)!) : p.ready ? bob(POSE.hips, t + i * 300, .015, 240) : bob(POSE.phone, t, .015, 260), dt, live: q }) })
     if (mode === 'lobby') [[0, -6.4, -2.6, .5], [1, 6.6, -3, -.5]].forEach(([n, x, z, y]) => { locals[n].show(true); locals[n].set({ x, z, yaw: y, pose: bob(n ? POSE.hips : POSE.rest, t + n * 700, .014, 300), dt }) })
@@ -260,5 +273,5 @@ function paint() {
   const hold = mode === 'play' && idle.on ? people.find(p => p.id === idle.on)?.name : ''; $('hold').hidden = !hold; if (hold) $('hold').firstElementChild!.textContent = `Waiting for ${hold}`; if (mode === 'intro') keys.rest(true); else keys.rest()
   set('tags', mode === 'play' || mode === 'intro' ? '' : people.map(w => { const p = phones.get(w.phone)!; return `<b id="tag-${w.id}" style="--c:${w.color}">${esc(w.name)}${!p.on ? '<small>lost the connection</small>' : !p.ready ? '<small>hold and swing to join</small>' : asleep(p) ? '<small>phone is asleep</small>' : ''}</b>` }).join(''))
   set('pals', diag ? [...phones.values()].map(p => { const w = mine(p.id)[0]; return `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b><small>${p.on ? link.direct(p.id) ? 'direct' : 'through server' : 'gone'} · ${p.delays.length ? Math.round(mid(p.delays)) + ' ms' : 'no swings yet'}${p.peak ? ` · ${p.peak}°/s` : ''} · screen lag ${Math.round(timing.bias(p.id))} ms</small></li>` }).join('') : mode === 'play' ? [...phones.values()].flatMap(p => { const w = mine(p.id)[0], own = cast.filter(c => c.phone === p.id), li = (w: Who | undefined, s: string) => `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b>${s}</li>`, out = game === 'tennis' ? own.slice(1).map(w => li(w, ' sits this one out')) : []
-    return !own.length ? p.on && p.ready ? [li(w, ' is in next')] : [] : [...p.left ? [li(w, ' left the game')] : !p.on ? [li(w, ' lost the connection')] : asleep(p) ? [li(w, '’s phone is asleep')] : [], ...out] }).join('') : '')
+    return !own.length ? p.on && p.ready ? [li(w, ' is in next')] : [] : [...p.left ? [li(own[0], own.length > 1 ? ` and ${and(own.slice(1))} left the game` : ' left the game')] : !p.on ? [li(w, ' lost the connection')] : asleep(p) ? [li(w, '’s phone is asleep')] : [], ...out] }).join('') : '')
 }

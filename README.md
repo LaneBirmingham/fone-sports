@@ -13,7 +13,7 @@ npm ci
 ./play.sh        # builds, then prints the address to open on the big screen
 ```
 
-`play.sh` keeps each game's swings in `recordings/` on your machine, to tune the feel from. Hosted another way, the server records when `DATA_DIR` is set; `RECORD=0` turns that off.
+`play.sh` keeps each game's swings and touches in `recordings/` on your machine, to tune the feel from. Hosted another way, the server records when `DATA_DIR` is set; `RECORD=0` turns that off.
 
 ## Test it
 

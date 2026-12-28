@@ -1,6 +1,6 @@
 // The choices in the lobby: node test/options.mjs guides|turns|gone|golf|crokinole
 import assert from 'assert'; import { rig, sleep } from './rig.mjs'; const what = process.argv[2], R = await rig({ port: { guides: 8981, turns: 8982, gone: 8983, golf: 8955, crokinole: 8956 }[what], out: 'test/out/options-' + what, phones: what === 'guides' ? 1 : 2 }), tv = R.tv, ph = R.phones[0]; let out = {}
-const go = async k => { await tv.keyboard.press(k); await sleep(900); await tv.keyboard.press('Enter'); await sleep(1300) }, pick = c => ph.click(`[data-c=${c}]`)
+const go = async k => { await tv.keyboard.press(k); await sleep(900); await tv.keyboard.press('s'); await sleep(1300) }, pick = c => ph.click(`[data-c=${c}]`)
 if (what === 'guides') {
   const count = () => tv.evaluate(() => { const r = window.lit; window.lit = { zone: 0, bar: 0 }; return r }); await tv.evaluate(() => { window.lit = { zone: 0, bar: 0 }; setInterval(() => { if (fs.mode !== 'play') return; if (fs.stage.zoneG.visible) lit.zone++; if (!document.getElementById('meter').hidden) lit.bar++ }, 30) })
   const both = async tag => { for (const [k, name] of [['1', 'cricket'], ['3', 'tennis']]) { await go(k); await count(); await R.play(11000); out[name + tag] = await count(); await tv.keyboard.press('l'); await sleep(900) } }

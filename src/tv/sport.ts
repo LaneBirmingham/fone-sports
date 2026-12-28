@@ -14,6 +14,7 @@ export type Feel = { back: number; /** how far back this swing got */ far: numbe
 /** someone who has to do something now, and how to do it with their hands */
 export type Todo = { id: string; /** which skill it is: batting, bowling */ k: string; text: string; /** whose part of the screen */ v?: number; /** worth knowing, but it isn't their go yet */ soft?: boolean }
 export type Ctx = {
+  /** the clock ticks run on, which the clips slow down */ now(): number
   stage: Stage; timing: Timing; people: Who[]; quick: boolean; versus: boolean
   body(id: string): Person; local(i: number): Person
   /** the phone in this player's hand, if we've heard from it lately */

@@ -2,7 +2,7 @@
 import assert from 'assert'; import { rig, sleep } from './rig.mjs'
 const res = { seen: [] }, R = await rig({ port: 8966, out: 'test/out/replay', quick: false }), { tv, phones, errs } = R, end = Date.now() + 75000; const log = []; let n = 0, skipped = false
 try {
-  await tv.keyboard.press('1'); await sleep(400); await tv.keyboard.press('Enter'); await tv.waitForFunction(() => fs.mode === 'play'); // a big lofted hit, then one left alone to hit the bin, and round again
+  await tv.keyboard.press('1'); await sleep(400); await tv.keyboard.press('s'); await tv.waitForFunction(() => fs.mode === 'play'); // a big lofted hit, then one left alone to hit the bin, and round again
   await tv.evaluate(() => { const v = fs.view, go = v.confirm.bind(v), sw = v.swing.bind(v); let k = -1, left = null; const turn = () => { if (v.C.left !== left) { left = v.C.left; k++ } return k % 2 }; v.swing = (...a) => { if (turn() === 0) sw(...a) }; v.confirm = (id, n, T) => go(id, n, T, ...[[1, 1], [.35, .7], [.95, .7]][(k >> 1) % 3]); setInterval(() => v.C.phase === 'flight' && turn(), 30) })
   R.play(75000, { spread: 12, async seen(s) { log.push(s.phase + ' ' + (s.how ?? '')) } }).catch(() => {})
   while (Date.now() < end && n < 4) {
