@@ -40,7 +40,7 @@ export class Stage {
   /** how good a picture it draws, and how often */ level: Level; /** a change of level wouldn't be noticed now */ calm = true; /** keep the level where it is */ hold = false; /** told of every change of level */ changed: ((why: string) => void) | null = null
   private ribbon = new Ribbon('#fff3cf', 26, 260); private arc = new Ribbon('#fff6df', 14, 130); private flash: T.Mesh; private flashT = 0; private wave: T.Mesh; private puffs: Bit[] = []; private smoke: T.InstancedMesh; private lastBall: P3 | null = null; private bs = { squash: 0, vx: 0, vy: 0, vz: 0 }; private balls: Record<'tennis' | 'tape', T.Group>; private rings: T.Mesh[] = []; private bits: Bit[] = []; private cloud: T.InstancedMesh; private o = new T.Object3D(); private spin = 0
   constructor(private el: HTMLElement) {
-    const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; el.append(r.domElement); r.domElement.addEventListener('webglcontextrestored', () => { r.shadowMap.needsUpdate = true })
+    const r = this.r = this.canvas(true)
     const sun = new T.DirectionalLight('#ffc27e', 4.6), c = sun.shadow.camera; sun.position.set(-15.5, 11, 12); sun.target.position.set(0, 0, -2.5); sun.castShadow = true; c.left = -19; c.right = 19; c.top = 15; c.bottom = -13; c.near = 1; c.far = 60; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 3
     this.sun = sun; this.scene.add(sun, sun.target, new T.HemisphereLight('#b4ccff', '#cfae78', 2.1)); this.yard = makeYard(this.scene)
     const ball = (c: string, tape?: string) => { const g = new T.Group(), m = new T.Mesh(sph(.115, 2), new T.MeshStandardMaterial({ color: c, roughness: .8, emissive: c, emissiveIntensity: .28 })); m.castShadow = true; g.add(m); if (tape) { const t = new T.Mesh(new T.SphereGeometry(.119, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(tape)); g.add(t) } g.visible = false; g.userData.live = true; this.scene.add(g); return g }
@@ -58,8 +58,12 @@ export class Stage {
     this.smoke = new T.InstancedMesh(sph(1, 1), new T.MeshLambertMaterial({ transparent: true, opacity: .8, depthWrite: false }), 90); this.smoke.frustumCulled = false; this.smoke.count = 0; this.smoke.setColorAt(0, new T.Color()); this.scene.add(this.smoke)
     this.scene.matrixWorldAutoUpdate = false // done once a frame, not once a view
     const dense = Math.min(devicePixelRatio, 1.5); this.clock = new Clock(r.getContext() as WebGL2RenderingContext); this.level = new Level(CAST, innerHeight * dense, LOW && !CAST ? HOME.slice(0, -1).map(s => ({ ...s, map: 1024, grass: 1 })) : undefined)
-    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = this.level.step.tall; r.setPixelRatio(k > 1 ? Math.min(dense, k / innerHeight) : dense * k); r.setSize(w, h); this.w = w; this.h = h; for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; this.resize = size; addEventListener('resize', size)
+    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = this.level.step.tall, r = this.r; r.setPixelRatio(k > 1 ? Math.min(dense, k / innerHeight) : dense * k); r.setSize(w, h); this.w = w; this.h = h; for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; this.resize = size; addEventListener('resize', size)
     const use = this.yard.use; this.yard.use = (n, lanes) => { use(n, lanes); this.level.fresh(); this.fit(); this.cold = true }; this.dress()
+  }
+  private canvas(smooth: boolean) {
+    const r = new T.WebGLRenderer({ antialias: smooth, powerPreference: 'high-performance' }), c = r.domElement; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; this.el.append(c)
+    c.addEventListener('webglcontextlost', () => { if (c === this.r.domElement) this.fell('lost') }); c.addEventListener('webglcontextrestored', () => { if (c === this.r.domElement) this.again() }); return r
   }
   private resize: () => void; private w = 1; private h = 1
   /** room for a card under the picture */
@@ -153,7 +157,18 @@ export class Stage {
   /** why there is no picture, or '' while there is one. The page then says so and shows the code itself. */ flat: '' | 'error' | 'lost' | 'blank' = ''; private drawn = 0
   /** Draws, and notices when nothing comes of it: an error, a lost context, or one colour all over, as when no shader works. While it's flat it looks again every two seconds, since a context can come back. */
   draw(dt: number) {
-    const gl = this.r.getContext(), n = ++this.drawn; try { this.render(dt); if (gl.isContextLost()) this.flat = 'lost'; else if (this.flat ? n % 120 === 0 : n === 20 || n === 200) this.flat = this.blank(gl) ? 'blank' : '' } catch (e) { if (this.flat !== 'error') console.error(e); this.flat = 'error' }
+    const gl = this.r.getContext(), n = ++this.drawn; try { this.render(dt); if (gl.isContextLost()) { if (this.flat !== 'lost') this.fell('lost') } else if (this.flat ? n % (this.hope ? 20 : 120) === 0 : n === 20 || n === 200 || n === this.look) { if (!this.blank(gl)) { this.flat = ''; this.hope = false } else if (this.flat) this.hope = false; else this.fell('blank') } } catch (e) { this.clock.stop(); if (this.flat !== 'error') { console.error(e); this.fell('error') } else if (n % 20 === 0) this.hope = false }
+    if (this.flat === 'lost' && this.hope && performance.now() - this.fellAt > 3000) this.anew()
+  }
+  /** the picture may still come back by itself */ hope = false; private fellAt = 0; private news = 0; private look = 0
+  /** No picture any more. It's tried again with less asked of the graphics: whatever went wrong may have been too much for them. */
+  private fell(why: 'lost' | 'blank' | 'error') { this.flat = why; this.hope = true; this.fellAt = performance.now(); this.level.fail(why !== 'lost'); if (why !== 'lost') this.dress(); this.changed?.(why === 'lost' ? 'the graphics gave up' : why === 'blank' ? 'nothing was drawn' : 'an error while drawing') }
+  /** the browser gave the context back, or a new one: everything is sent to the graphics again as it's drawn */
+  private again() { this.clock.renew(this.r.getContext() as WebGL2RenderingContext); this.dress(); this.cold = true; this.look = this.drawn + 20; this.flat = ''; this.hope = false; this.changed?.('the picture is back') }
+  /** The browser didn't give it back within a few seconds, so a canvas of its own is tried, without smoothing, which takes the least memory. The game goes on where it was. */
+  private anew() {
+    this.fellAt = performance.now(); if (this.news++ > 1) { this.hope = false; return }
+    try { const old = this.r, r = this.canvas(false); this.r = r; old.domElement.remove(); this.sun.shadow.map = null; try { old.dispose() } catch {} if (!r.getContext().isContextLost()) this.again() } catch (e) { console.error(e); if (this.news > 1) this.hope = false }
   }
   /** Only right after drawing: are nine spots across the screen all the same? */
   private blank(gl: WebGLRenderingContext | WebGL2RenderingContext) { const b = new Uint8Array(4), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, all = new Set<string>(); for (let i = 0; i < 9; i++) { gl.readPixels(W * (1 + i % 3 * 2) / 6 | 0, H * (1 + (i / 3 | 0) * 2) / 6 | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); all.add(b.join()) } return all.size < 2 }
@@ -165,7 +180,7 @@ export class Stage {
     if (this.cold && this.shown++) this.warm(this.views[0].cam) // never before the first picture
     const R = this.r, C = this.clock, many = this.views.length > 1, sm = R.shadowMap, auto = sm.autoUpdate; R.setScissorTest(many); this.scene.updateMatrixWorld(); C.begin()
     this.views.forEach((v, i) => { const [x, y, w, h] = v.rect, a = Math.round(x * this.w), b = Math.round((1 - y - h) * this.h), c = Math.round((x + w) * this.w) - a, d = Math.round((1 - y) * this.h) - b; R.setViewport(a, b, c, d); if (many) R.setScissor(a, b, c, d); this.face(v.cam, i); this.each?.(v.cam, i); if (i) sm.autoUpdate = false; R.render(this.scene, v.cam) }); sm.autoUpdate = auto; this.each?.(null, -1) // the light is the same for everyone, so its shadows are only drawn once
-    C.end(); if (!this.hold && this.level.feed(C.frame(), C.sync, this.calm)) { this.dress(); this.changed?.(this.level.why) }
+    C.end(); if (!this.hold && !this.flat && this.level.feed(C.frame(), C.sync, this.calm)) { this.dress(); this.changed?.(this.level.why) }
   }
 }
 

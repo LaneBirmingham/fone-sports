@@ -1,5 +1,5 @@
 // The big screen as a phone starts it with Google Cast: this page opened as ?cast, on a TV with no mouse, no keyboard and nobody to press anything.
-import { APP, NS, ROOM, script, type Note } from '../cast'
+import { APP, NS, ROOM, newRoom, script, type Note } from '../cast'
 
 const LEAVE = 300_000 /* nobody there: give the TV back */, STILL = 120_000 /* a picture that doesn't change is dimmed and moved, so it can't burn in */
 let ctx: any, room = '', old = false, give: ((room: string) => void) | null = null, handing: Promise<string>, seen = performance.now(), busy = seen, were = 0, gone = false
@@ -13,13 +13,17 @@ export async function begin(go: () => Promise<void>) {
   await go().catch(tooOld)
 }
 const board = (line: string, more = '') => { document.body.className = 'tv cast'; document.body.innerHTML = `<div id="board"><h1>Fone Sports</h1><p>${line}</p><small>${more}</small></div>` }
-function tooOld() { old = true; board('This TV can’t run the game', 'Try another TV, or open the page on a computer'); tell({ k: 'old' }); setTimeout(leave, 60000) }
+/** It says so, and shows the way on: a computer that opens the address takes the room over, with every phone in it. */
+async function tooOld() {
+  old = true; board('This TV can’t run the game', 'Try another TV, or open the page on a computer'); tell({ k: 'old' }); setTimeout(leave, 180_000); setTimeout(() => document.body.classList.add('dim'), STILL)
+  try { const asked = new URLSearchParams(location.search).get('room')?.toUpperCase() || await handed(), r = ROOM.test(asked) ? asked : newRoom(), { coded } = await import('./code'), { c, screen } = await coded(r), b = document.getElementById('board')!; c.className = 'code'; document.body.classList.add('old'); b.insertBefore(c, b.lastElementChild); b.lastElementChild!.innerHTML = `Try another TV, or open this on a computer:<br><b></b><br>Phones join with the code`; b.querySelector('small b')!.textContent = screen } catch {}
+}
 const tell = (m: Note, to?: string) => { try { ctx?.sendCustomMessage(NS, to, m) } catch {} }
 
 async function google() {
   if (!APP || !await script('https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js')) return false
   const F = (window as any).cast?.framework; if (!F) return false; ctx = F.CastReceiverContext.getInstance(); ctx.setLoggerLevel(F.LoggerLevel.NONE)
-  ctx.addCustomMessageListener(NS, (e: any) => { const r = e.data?.k === 'room' && e.data.room; if (typeof r !== 'string' || !ROOM.test(r)) return; if (old) tell({ k: 'old' }, e.senderId); else if (room) tell({ k: 'room', room }, e.senderId); else give?.(r) })
+  ctx.addCustomMessageListener(NS, (e: any) => { const r = e.data?.k === 'room' && e.data.room; if (typeof r !== 'string' || !ROOM.test(r)) return; if (old) { tell({ k: 'old' }, e.senderId); give?.(r) } else if (room) tell({ k: 'room', room }, e.senderId); else give?.(r) })
   ctx.setLastSenderDisconnectedHandler?.(() => {}) // without this it closes when the phone that started it goes, whoever else is playing
   ctx.start({ disableIdleTimeout: true, skipPlayersLoad: true, statusText: 'Fone Sports', customNamespaces: { [NS]: F.system.MessageType.JSON } })
   return true

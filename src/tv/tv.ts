@@ -1,4 +1,3 @@
-import QRCode from 'qrcode'
 import * as T from 'three'
 import { TvLink, now, type Msg } from '../link'
 import { LEAD, power } from '../detect'
@@ -21,6 +20,7 @@ import { CAST } from './fx'
 import { Keys } from './keys'
 import { handed, moved, running, tend } from './cast'
 import { newRoom } from '../cast'
+import { coded } from './code'
 import { SHIRT, START, ok, part, swap } from '../fit'
 import '../tv.css'
 import { esc, type Ctx, type Cue, type Feel, type Meter, type Sport, type Who } from './sport'
@@ -53,17 +53,17 @@ let cast: Who[] = [], idle = new Idle(), hinting: string[] = [], hintT = 0, keys
 
 export async function start() {
   document.body.className = CAST ? 'tv cast' : 'tv'
-  document.body.innerHTML = `<div id="stage"><div id="plain"><h2>This TV can’t draw the game</h2><img alt="The code to join with"><p>Phones can still join with this code.<br>To play, try another TV or open this on a computer:</p><small></small></div></div><div id="vig"></div><div id="split"></div>
+  document.body.innerHTML = `<div id="stage"><div id="plain"><h2></h2><img alt="The code to join with"><p></p><small></small></div></div><div id="vig"></div><div id="split"></div>
 <section id="lobby"><h1>Fone Sports</h1><div id="scan"><p id="call-to"></p><small id="url"></small></div><div id="pick">${ORDER.map((g, i) => `<button data-g="${g}">${ICON[g]}<kbd>${i + 1}</kbd><b>${GAMES[g].name}</b><span></span></button>`).join('')}</div></section>
 <div id="hud"></div><div id="tips"></div><div id="tags"></div><div id="meter" hidden><span></span><u></u><b></b></div>${'<div class="shout"><b></b><span></span></div>'.repeat(4)}<section id="intro" hidden></section><section id="end" hidden></section><div id="call" hidden><b></b><span></span></div><div id="results" hidden></div>
 <ul id="pals"></ul><div id="hold" hidden><b></b><button>Skip<kbd>Enter</kbd></button></div><nav><button data-k="q"></button><button data-k="v"></button><button data-k="b"></button><button data-k="g"></button><button data-k="l">Lobby<kbd>L</kbd></button><button data-k="m"></button><button data-k="f">Full screen<kbd>F</kbd></button><button data-k="d" class="apart">Stats<kbd>D</kbd></button><button data-k="c" hidden>Swing check<kbd>C</kbd></button></nav><button id="wake">Click for sound and full screen</button><div id="off" hidden></div><div id="wipe">${'<i></i>'.repeat(17)}</div>`
   room = (qp.get('room') ?? ss.get('fs-room') ?? (CAST ? await handed() : '')).toUpperCase(); if (!/^[A-Z]{4}$/.test(room)) room = newRoom(); ss.set('fs-room', room)
   await Promise.all([document.fonts.load('400 40px Shrikhand'), document.fonts.load('700 20px Cabin')]).catch(() => {})
   // The code hangs on the sheet in the yard, and behind the yard as an ordinary picture, so it shows wherever the yard doesn't, even if nothing here notices.
-  const coded = (async () => { const info = await fetch('api/info').then(r => r.json()).catch(() => ({})), url = new URL(info.url || document.baseURI); url.search = `?j=${room}`; url.hash = ''; const c = document.createElement('canvas'); await QRCode.toCanvas(c, url.href, { width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2b1d14', light: '#fffdf6' } }); const e = $('plain'); e.querySelector('img')!.src = c.toDataURL(); e.querySelector('small')!.textContent = `${url.host}${url.pathname}?room=${room}`; return { info, url, c } })()
+  plain(false); const code = coded(room).then(q => { const e = $('plain'); e.querySelector('img')!.src = q.c.toDataURL(); e.querySelector('small')!.textContent = q.screen; return q })
   try { stage = new Stage($('stage')) } catch (e) { if (CAST) throw e /* the phone gets told */; document.body.classList.add('flat', 'none'); console.error(e); return }
   readout = new Readout(stage, qp.has('fps'), rec); for (const l of LOCALS) { const p = new Person(stage.scene, l.look, l.color); p.show(false); locals.push(p) } lobby()
-  const { info, url, c } = await coded; taping = !!info.rec; const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
+  const { info, url, c } = await code; taping = !!info.rec; const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
   $('url').hidden = !info.home; $('url').textContent = url.host + url.pathname.replace(/\/$/, ''); $('lobby').dataset.url = url.href
   link = new TvLink(room, { msg, join: id => { rec({ join: id }); const p = phone(id); if (p) { p.on = true; p.heard = now(); p.sent = ''; you(p) } }, leave: id => { rec({ leave: id }); const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').innerHTML = '<div><h2>Playing on another screen</h2><button>Play here</button></div>'; $('off').querySelector('button')!.onclick = () => location.reload(); keys.rest(); if (CAST) moved() } }); if (CAST) { running(room); sound() }
   $('wake').onclick = () => { unlock(); $('wake').hidden = true; document.documentElement.requestFullscreen?.().catch(() => {}); tune() }
@@ -174,7 +174,7 @@ function intro(g: Game) {
   wipe(() => toIntro(g))
 }
 async function toIntro(g: Game) {
-  clear(); game = g; mode = 'intro'; stage.yard.use(g); for (const b of bodies.values()) b.show(false); $('intro').innerHTML = ''; sfx.go(); tune(); if (g === 'bowling') { stage.shot([4, 4, 9], [0, .6, -6], 40, 0); const slow = setTimeout(() => say('', 'Setting up the pins', 2000), 600), ok = await loadPhysics().then(() => true, () => false); clearTimeout(slow); if (mode !== 'intro' || game !== g || how) return; if (!ok) { lobby(); say('', 'Couldn’t get the pins out. Try again', 3000); return } }
+  clear(); game = g; mode = 'intro'; stage.yard.use(g); for (const b of bodies.values()) b.show(false); $('intro').innerHTML = ''; sfx.go(); tune(); if (g === 'bowling') { stage.shot([4, 4, 9], [0, .6, -6], 40, 0); const slow = setTimeout(() => say('', 'Setting up the pins', 2000), 600), ok = await loadPhysics().then(() => true, () => false); clearTimeout(slow); if (mode !== 'intro' || game !== g || how) return; if (!ok) { if (await replaced()) return location.reload(); lobby(); say('', 'Couldn’t get the pins out. Try again', 3000); return } }
   const a = active(); if (!a.length) { lobby(); return } const out = g === 'tennis' ? a.filter(p => a.find(q => q.phone === p.phone) !== p) : []; if (out.length) say('', `Tennis needs a phone each. ${and(out)} ${out.length > 1 ? 'sit' : 'sits'} this one out`, 7000)
   stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, $('intro'), GAMES[g].name, () => void begin())
 }
@@ -280,10 +280,18 @@ function frame(t: number, dt: number) {
     if (mode === 'lobby') [[0, -6.4, -2.6, .5], [1, 6.6, -3, -.5]].forEach(([n, x, z, y]) => { locals[n].show(true); locals[n].set({ x, z, yaw: y, pose: bob(n ? POSE.hips : POSE.rest, t + n * 700, .014, 300), dt }) })
   }
   if (mode === 'end') { people.forEach((w, i) => { const win = winners.split(' + ').includes(w.name); bodies.get(w.id)!.set({ x: 2.95 + (i - (people.length - 1) / 2) * (people.length > 3 ? 1.08 : 1.15), z: win ? 4.3 : 3.4, yaw: .05, pose: win ? jump(POSE.cheer, t + i * 80) : bob(POSE.hips, t + i * 300), dt }) }); if (botWon) LOCALS.forEach((l, i) => { if (winners.includes(l.name)) { locals[i].show(true); locals[i].hold('none'); locals[i].set({ x: (people.length > 1 ? 2.35 : 2.2) + i % 2 * 1.3, z: people.length > 1 ? 1.9 : 4.6, yaw: 0, pose: jump(POSE.cheer, t + i * 70), dt }) } }); if (!botWon && t - party > 1500 && t - endT < 9000) { party = t; stage.confetti([0, 5.5, 3], 70, 7) } }
-  if (t - lastCue > 90) { lastCue = t; cues(); paint(); if (mode === 'play') { idle.tick(TURNS.includes(game) ? view!.todo?.() ?? [] : [], cast.filter(w => { const p = phones.get(w.phone); return p?.on && !p.left && !asleep(p) }), t); teach(t) } } stage.draw(dt); document.body.classList.toggle('flat', !!stage.flat)
+  if (t - lastCue > 90) { lastCue = t; cues(); paint(); if (mode === 'play') { idle.tick(TURNS.includes(game) ? view!.todo?.() ?? [] : [], cast.filter(w => { const p = phones.get(w.phone); return p?.on && !p.left && !asleep(p) }), t); teach(t) } } stage.draw(dt); if (stage.flat || flat) plain(stage.hope)
   shoutEnd.forEach((e, i) => { if (e && t > e) { shoutEnd[i] = 0; shouts()[i].classList.remove('on') } })
   tips = tips.filter(x => { const k = (t - x.t) / 1000; if (k > 1) { x.e.remove(); return false } const s = stage.screen([x.p[0], x.p[1] + k * .35, x.p[2]], x.v), [rx, ry, rw, rh] = (stage.views[x.v] ?? stage.views[0]).rect.map(n => n * 100); const z = k < .09 ? 1.18 * k / .09 : k < .2 ? 1.18 - .18 * (k - .09) / .11 : k > .86 ? 1 - (k - .86) / .14 : 1; x.e.style.transform = `translate(${(Math.min(rx + rw * .94 - (x.w ??= x.e.offsetWidth / innerWidth * 100), Math.max(rx + rw * .04, s.x)) * innerWidth / 100).toFixed(1)}px,${(Math.min(ry + rh * .8, Math.max(ry + rh * .14, s.y)) * innerHeight / 100).toFixed(1)}px) translate(4%,-50%) rotate(-3deg) scale(${z.toFixed(3)})`; return true })
   if (mode !== 'play' && mode !== 'intro') for (const w of people) { const e = document.getElementById('tag-' + w.id), b = bodies.get(w.id)!; if (e) { const s = stage.screen([b.g.position.x, 2.12, b.g.position.z]); put(e, 'left', s.x.toFixed(2) + '%'); put(e, 'top', s.y.toFixed(2) + '%') } }
+}
+/** A new version of the page has taken this one's place, and its parts are gone. Everyone stays in while it loads again. */
+const replaced = async () => { const mine = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.src.split('/').pop(), page = await fetch(location.pathname, { cache: 'no-store' }).then(r => r.ok ? r.text() : '', () => ''); return !!mine && page.includes('<script') && !page.includes(mine) }
+let flat = ''
+/** what stands where the picture should be. hope: it may be back in a moment */
+function plain(hope: boolean) {
+  const now = stage?.flat ? hope ? 'soon' : 'never' : ''; document.body.classList.toggle('flat', !!now); if (flat === now && $('plain').firstElementChild!.textContent) return; flat = now
+  $('plain').querySelector('h2')!.textContent = now === 'soon' ? 'The picture stopped' : 'This TV can’t draw the game'; $('plain').querySelector('p')!.innerHTML = now === 'soon' ? 'It should be back in a few seconds.<br>Everyone is still in' : 'Phones can still join with this code.<br>To play, try another TV or open this on a computer:'; $('plain').querySelector('small')!.hidden = now === 'soon'
 }
 /** touches the page only when it's something new */
 const put = (e: HTMLElement, k: 'left' | 'top' | 'width' | 'transform', v: string) => { if (e.style[k] !== v) e.style[k] = v }
