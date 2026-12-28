@@ -3,6 +3,7 @@ import assert from 'assert'; import fs from 'fs'; import { rig, sleep } from './
 const PART = process.argv[2] ?? 'check', port = { check: 8959, cricket: 8960, bowling: 8961, tennis: 8964, golf: 8952, crokinole: 8954 }[PART], out = 'test/out/' + PART, res = { part: PART }
 const R = await rig({ port, out, phones: PART === 'bowling' || PART === 'golf' || PART === 'crokinole' ? 1 : 2 }), { tv, phones, errs } = R, until = (p, f, a, ms = 8000) => p.waitForFunction(f, a, { timeout: ms, polling: 30 }), key = k => tv.keyboard.press(k)
 const fps = () => tv.evaluate(() => new Promise(r => { const a = []; let p = performance.now(); const f = () => { const t = performance.now(); a.push(t - p); p = t; a.length < 90 ? requestAnimationFrame(f) : r(+a.sort((x, y) => x - y)[45].toFixed(1)) }; requestAnimationFrame(f) }))
+/** what the phones wrote down, by kind */ const wrote = k => rec().flatMap(l => l.d ?? []).filter(e => e[1] === k)
 const rec = () => fs.readdirSync(out + '/recordings').flatMap(f => fs.readFileSync(`${out}/recordings/${f}`, 'utf8').trim().split('\n').map(l => JSON.parse(l)))
 try {
   assert((await tv.getAttribute('#lobby', 'data-url')).endsWith('/?j=TEST')); await until(tv, n => fs.phones.size === n && [...fs.phones.values()].every(p => p.ready && fs.link.direct(p.id)), phones.length); res.direct = true
@@ -29,7 +30,7 @@ try {
       // ---- a swing without the thumb is only practice, and a thumb slide turns the shot
       await until(tv, () => fs.view.links.phase === 'aim'); await sleep(500); await phones[0].evaluate(() => dispatchEvent(new PointerEvent('pointerup', { pointerId: 7 }))); await R.club(phones[0], Date.now() + 900, .6, 'wedge', 0); await sleep(1900); assert.deepEqual(await tv.evaluate(() => [fs.view.links.phase, fs.view.links.who.strokes]), ['aim', 0]); res.practice = true
       await R.play(75000); for (let k = 0; k < 40 && await tv.evaluate(() => fs.mode) === 'play'; k++) await sleep(100); assert.equal(await tv.evaluate(() => fs.mode), 'end', 'the round finished'); res.fps = await fps()
-      const r = rec().filter(l => l.golf).map(l => l.golf), off = r.map(g => Math.abs(g.p - g.want)); res.shots = r.length; res.off = +(off.reduce((a, b) => a + b, 0) / off.length).toFixed(3); assert(r.length >= 3 && res.off < .12, 'the bar should follow the arm'); res.card = await tv.evaluate(() => fs.view?.links?.who.card ?? null)
+      const r = rec().filter(l => l.golf).map(l => l.golf), off = r.map(g => Math.abs(g.p - g.want)); res.shots = r.length; res.off = +(off.reduce((a, b) => a + b, 0) / off.length).toFixed(3); assert(r.length >= 3 && res.off < .12, 'the bar should follow the arm'); res.card = await tv.evaluate(() => fs.view?.links?.who.card ?? null); assert(wrote('no').some(e => e[2] === 'no thumb' && e[3] > 25), 'a swing that was no shot is written down')
     }
     if (PART === 'crokinole') { // a whole round against Nan, by finger
       const G = () => tv.evaluate(() => { const G = fs.view.crok; return { phase: G.phase, aim: G.aim, place: G.place, left: G.players[0].left, power: G.power } }), ph = phones[0], near = (a, b, e) => assert(Math.abs(a - b) < e, `${a} should be near ${b}`)
@@ -37,6 +38,8 @@ try {
       await R.flick(ph, 0, 0, 50, '#rail'); await sleep(250); let c = await G(); assert(c.phase === 'aim' && c.place > b.place + .05, 'the rail moves the disc'); await R.shot('rail'); await R.shot('p-rail', ph)
       await R.flick(ph, .5, 25); await until(tv, () => !['aim', 'flick'].includes(fs.view.crok.phase)); let d = await G(); near(d.power, .5, .08); near(d.aim, c.aim, .02); res.flick = +d.power.toFixed(3); assert.equal(d.left, a.left - 1) // a crooked flick still goes where it was pointed
       await R.play(70000); for (let k = 0; k < 60 && await tv.evaluate(() => fs.mode) === 'play'; k++) await sleep(100); assert.equal(await tv.evaluate(() => fs.mode), 'end', 'the round finished'); res.fps = await fps(); const r = rec(), f = r.filter(l => l.flick?.id && l.flick.want); res.shots = f.length; res.how = r.filter(l => l.flicked).map(l => l.flicked.how); assert(f.length >= 6 && res.how.length === 12, 'six discs each')
+      // ---- what the recording tells about the thumb, the buttons and why a phone went
+      await ph.tap('#choices .lobby'); await sleep(300); await ph.goto(R.U + 'api/info'); await sleep(700); const th = wrote('thumb'); res.thumbs = th.length; res.bytes = Math.round(JSON.stringify(th).length / th.length); for (const k of ['slide', 'rail', 'flick']) assert(th.some(e => e[2] === k && e.length > 8), 'thumb ' + k); assert(res.bytes < 1500); assert(wrote('tap').some(e => e[2] === 'lobby') && wrote('closed').length === 1 && rec().some(l => l.leave), 'taps and leaving')
     }
     if (PART === 'tennis') {
       await R.play(24000, { spread: 55 }); res.direct = await tv.evaluate(() => fs.view.G.best); assert(res.direct >= 3, 'rally too short'); res.fps = await fps(); if (await tv.evaluate(() => fs.mode) !== 'play') { await key('3'); await sleep(300); await key('Enter'); await until(tv, () => fs.mode === 'play') }

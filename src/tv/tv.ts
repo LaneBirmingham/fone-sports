@@ -54,7 +54,7 @@ export async function start() {
   const info = await fetch('api/info').then(r => r.json()).catch(() => ({})); taping = !!info.rec; const url = new URL(info.url || document.baseURI); url.search = `?j=${room}`; url.hash = ''
   const c = document.createElement('canvas'); await QRCode.toCanvas(c, url.href, { width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2b1d14', light: '#fffdf6' } }); const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
   $('url').textContent = url.host + url.pathname.replace(/\/$/, ''); $('lobby').dataset.url = url.href
-  link = new TvLink(room, { msg, join: id => { const p = phone(id); if (p) { p.on = true; p.sent = ''; you(p) } }, leave: id => { const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').textContent = 'The game moved to another screen. Reload to bring it back here.' } })
+  link = new TvLink(room, { msg, join: id => { rec({ join: id }); const p = phone(id); if (p) { p.on = true; p.sent = ''; you(p) } }, leave: id => { rec({ leave: id }); const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').textContent = 'The game moved to another screen. Reload to bring it back here.' } })
   $('wake').onclick = () => { unlock(); $('wake').hidden = true; document.documentElement.requestFullscreen?.().catch(() => {}); tune() }
   addEventListener('pointerdown', () => { unlock(); setTimeout(tune, 200) }); document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.onclick = () => { key(b.dataset.k!); b.blur() }); document.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.onclick = () => { intro(b.dataset.g as Game); b.blur() })
   addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; unlock(); setTimeout(tune, 200); $('wake').hidden = true; key(e.key === ' ' ? 'enter' : e.key.toLowerCase()) })
@@ -97,6 +97,8 @@ const mine = (ph: string) => people.filter(p => p.phone === ph), you = (p: Phone
 const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || !p.on && now() - p.goneAt > 4000 }
 const active = () => people.filter(w => { const p = phones.get(w.phone); return p?.on && p.ready })
 
+/** the slower copy of something a phone sent both ways: that one, or one from before it */
+const again = (n: number, last: number) => n <= last && last - n < 1000
 function msg(id: string, m: Msg) {
   const p = phone(id); if (!p) return; const t = now()
   switch (m.k) {
@@ -107,13 +109,13 @@ function msg(id: string, m: Msg) {
     case 'pick': choose(p, m.c); return
     case 'fit': if (ok(m.f) && mine(id)[0]) { dress(mine(id)[0], m.f); sfx.tick() } return
     case 'aim': if (mode === 'play') m.r ? view!.slide?.(who(id) ?? '', m.d) : view!.aim?.(who(id) ?? '', m.d, t); return
-    case 'flick': { if (m.n === p.flickN) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
-    case 'grip': if (m.n === p.gripN) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
+    case 'flick': { if (again(m.n, p.flickN)) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
+    case 'grip': if (again(m.n, p.gripN)) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
     case 'sw': {
-      if (m.n === p.n) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
+      if (again(m.n, p.n)) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
-    case 'pk': { if (m.n === p.peakN) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
+    case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
   }
 }
 const who = (ph: string) => view?.actor(ph) ?? null
