@@ -35,6 +35,8 @@ Some devices go back to their screen saver after ten minutes without a film. `&h
 
 With `?cast` a TV device draws the game itself. It starts simpler (720 lines, 30 pictures a second, kept shadows, less grass), finds out within seconds what the device can do, and lets people take turns where a split screen would be too much. `?fps` shows the frame rate, the level and what holds it back; the same goes into the recording once a minute.
 
+Some devices never show what their graphics draw, and don't say so. There are three ways to get the picture on the screen (`src/tv/show.ts`): `direct`, for any computer; `mixed`, where the canvas is kept in the page instead of becoming a layer of its own, which is what `?cast` starts with; and `copy`, where every picture is fetched back and put up by hand, which the page takes by itself when a short test finds that nothing comes out. `?show=direct`, `?show=mixed` and `?show=copy` settle it by hand, and `?fps` says which one is on, what copying costs and how much later it's seen. That delay is taken off every swing.
+
 ## Host it
 
 `compose.yaml` runs the page and the relay in one container, behind a proxy such as Caddy that ends HTTPS and passes WebSockets on.
@@ -62,7 +64,7 @@ npm run build && npm test      # about six minutes
 - `src/detect.ts` and `src/flick.ts` turn motion into swings and flicks.
 - `src/sports/` holds each game's rules, with no graphics, so tests run them directly.
 - `src/phone/cast.ts` starts the page on a TV and `src/tv/cast.ts` is what differs there.
-- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files. `level.ts` decides how good a picture the machine can manage, from what `clock.ts` measures.
+- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files. `level.ts` decides how good a picture the machine can manage, from what `clock.ts` measures, and `show.ts` gets the picture on the screen.
 - `server/` is a small Go relay that introduces phones to the screen.
 
 ## Licence

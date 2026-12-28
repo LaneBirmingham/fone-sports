@@ -2,16 +2,17 @@
 import assert from 'assert'; import { Level, HOME, TV } from '../src/tv/level.ts'
 let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647
 /** cpu: ms of work a frame. gpu: ms for the best picture there is (the share of each step is not quite what the finder expects). sync: ms between two pictures of the screen. stuck: ms lost to something the page can't see. timer: whether the graphics time can be read. calm: when a change goes unnoticed. */
-function machine({ tv = true, cpu = 5, gpu = 10, sync = 1000 / 60, timer = true, noise = .12, secs = 60, screen = 1080, fake /* what the driver says instead of the truth */, slowly = 0 /* s: how long everything takes three times as long, as while the page loads */, calm = () => true, shadows = 3, wrong = 1, stuck = 0, later }) {
+function machine({ tv = true, cpu = 5, gpu = 10, sync = 1000 / 60, timer = true, noise = .12, secs = 60, screen = 1080, fake /* what the driver says instead of the truth */, slowly = 0 /* s: how long everything takes three times as long, as while the page loads */, calm = () => true, shadows = 3, wrong = 1, stuck = 0, copy = 0 /* the picture is copied by hand: ms to fetch and put up 1080 lines once the graphics are done */, round = 0 /* ms more to fetch it later than at once */, later }) {
   const L = new Level(tv, screen), log = []; let t = 0, n = 0, late = 0, frames = 0
   while (t < secs * 1000) {
     if (later && t > later.at * 1000) { ({ cpu = cpu, gpu = gpu } = later) }
-    const load = t < slowly * 1000 ? 3 : 1, c = load * (cpu + (L.step.sun === 2 ? shadows : 0)) * (1 + (rnd() - .5) * noise), k = L.step.cost, top = L.steps.at(-1).cost, g = load * gpu * (k / top) ** wrong * (1 + (rnd() - .5) * noise) * (rnd() < .01 ? 2 : 1), aim = L.aim(sync), gap = Math.ceil(Math.max(c, g, stuck, aim - sync * .5) / sync - 1e-6) * sync; t += gap; frames++; if (t > (secs - 15) * 1000 && gap > aim * 1.3) late++
-    if (L.feed({ gap, busy: c, gpu: timer && n++ % 3 === 0 ? fake ?? g : null }, sync, calm(t))) log.push({ t: +(t / 1000).toFixed(1), at: L.step.name, half: L.half, why: L.why })
+    const load = t < slowly * 1000 ? 3 : 1, c = load * (cpu + (L.step.sun === 2 ? shadows : 0)) * (1 + (rnd() - .5) * noise), k = L.step.cost, top = L.steps.at(-1).cost, g = load * gpu * (k / top) ** wrong * (1 + (rnd() - .5) * noise) * (rnd() < .01 ? 2 : 1), aim = L.aim(sync), size = (Math.min(k_(L), screen) / 1080) ** 2, still = !copy ? 0 : L.beats ? Math.max(0, c + g - Math.max(c, L.beats * sync)) * .5 : g + 3, took = copy && copy * size + 1 + still + (L.beats ? round : 0), gap = Math.ceil(Math.max(c + took, g, stuck, aim - sync * .5) / sync - 1e-6) * sync; t += gap; frames++; if (t > (secs - 15) * 1000 && gap > aim * 1.3) late++
+    if (L.feed({ gap, busy: c + took, copy: took, gpu: timer && n++ % 3 === 0 ? fake ?? g : null }, sync, calm(t))) log.push({ t: +(t / 1000).toFixed(1), at: L.step.name, half: L.half, beats: L.beats, why: L.why })
   }
   return { L, log, last: log.at(-1)?.t ?? 0, late: late / frames, name: L.step.name }
 }
-const see = (name, o) => { const r = machine(o); console.log(name.padEnd(44), `${r.name}${r.L.half ? ', every other' : ''}`.padEnd(24), `held back by ${r.L.limit || 'nothing'}`.padEnd(26), r.log.map(l => `${l.t}s ${l.at}${l.half ? '/2' : ''}`).join(' > ')); return r }
+const k_ = L => L.step.tall > 1 ? L.step.tall : L.step.tall * 1080
+const see = (name, o) => { const r = machine(o); console.log(name.padEnd(44), `${r.name}${r.L.half ? ', every other' : ''}`.padEnd(24), `held back by ${r.L.limit || 'nothing'}`.padEnd(26), r.log.map(l => `${l.t}s ${l.at}${l.half ? '/2' : ''}${o.copy ? '+' + l.beats : ''}`).join(' > ')); return r }
 
 // ---- TVs. gpu is for 1080p with the simple set
 let r = see('TV: Chromecast, graphics too slow', { cpu: 20, gpu: 85 }); assert(r.name.startsWith('540p')); assert(r.log[0].t < 4, 'down before the first ball'); assert.equal(r.log.length, 1, 'in one go'); assert(r.L.half)
@@ -33,6 +34,19 @@ r = see('TV: less than three pictures a second', { cpu: 30, gpu: 1700 }); assert
 r = see('TV: a slow start, then fine', { cpu: 9, gpu: 14, slowly: 1.5, timer: false }); assert(TV.findIndex(s => s.name === r.name) >= 3, 'not judged by how it loaded')
 r = see('TV: a slower start', { cpu: 14, gpu: 26, slowly: 6, timer: false, secs: 120 }); assert(TV.findIndex(s => s.name === r.name) >= 3, 'gets another chance')
 
+// ---- pictures copied by hand: fetching at once is seen soonest, and what copying costs goes with the size of the picture
+r = see('copied: SHIELD', { cpu: 9, gpu: 14, copy: 16.5 }); assert.equal(r.name, '720p', 'copying 1080 lines leaves nothing for the game'); assert(r.L.half && r.L.beats === 1 && r.late < .02 && r.log.length <= 2)
+r = see('copied: SHIELD, a busy game', { cpu: 16, gpu: 20, copy: 16.5 }); assert(/720|540/.test(r.name) && r.L.half && r.late < .02)
+r = see('copied: SHIELD, graphics time unknown', { cpu: 9, gpu: 14, copy: 16.5, timer: false }); assert.equal(r.name, '720p'); assert(r.L.half && r.late < .02 && r.log.length <= 4)
+r = see('copied: a strong machine', { cpu: 3, gpu: 3, copy: 3 }); assert.equal(r.L.beats, 0, 'fetched at once'); assert.equal(r.name, '1080p'); assert(r.late < .02)
+r = see('copied: slow to copy', { cpu: 14, gpu: 14, copy: 50 }); assert(r.name.startsWith('540p'), 'a smaller picture, as that is what costs'); assert(r.late < .05)
+r = see('copied: a slow page, whatever the picture', { cpu: 45, gpu: 14, copy: 4 }); assert.equal(r.L.limit, 'processor'); assert.equal(r.name, '720p', 'not blurred for nothing'); assert.equal(r.L.beats, 1, 'nor later for nothing')
+r = see('copied: fetching later is dearer', { cpu: 20, gpu: 3, copy: 12, round: 14 }); assert.equal(r.L.beats, 0); assert(r.late < .02)
+r = see('copied: slow graphics', { cpu: 12, gpu: 85, copy: 10 }); assert(r.name.startsWith('540p')); assert(r.late < .1)
+
+// ---- what the page knows of the picture's delay is taken off every swing at once, and never learned as somebody's habit
+{ const { Timing } = await import('../src/sports/timing.ts'), A = new Timing(), B = new Timing(); B.late = 33; for (let i = 0; i < 12; i++) { const raw = 60 + (rnd() - .5) * 80; A.learn('a', raw); B.learn('a', raw + 33) } assert(Math.abs(B.bias('a') - 33 - A.bias('a')) < 1e-9, 'the habit is the same'); B.late = 0; assert(Math.abs(B.bias('a') - A.bias('a')) < 1e-9, 'a change counts from the next swing'); assert.equal(B.bias(null), 0) }
+
 // ---- the graphics gave up
 { const L = new Level(true), at = L.at; L.fail(); assert(L.at === at - 1 && L.half, 'a TV device comes back lower'); for (let i = 0; i < 9000; i++) L.feed({ gap: 33.3, busy: 3, gpu: 2 }, 16.67, true); assert.equal(L.at, at - 1, 'and stays there'); L.fail(); assert.equal(L.at, 0); const H = new Level(false), full = H.at; H.fail(); assert.equal(H.at, full, 'a computer that slept comes back as it was'); H.fail(); assert.equal(H.at, 0) }
 
@@ -41,7 +55,9 @@ r = see('TV: a slower start', { cpu: 14, gpu: 26, slowly: 6, timer: false, secs:
   /** js: ms of work a frame. jit: how unevenly the browser tells the time */
   const beat = (hz, js, jit = 0) => { const c = new Clock({ getExtension: () => null }), v = 1000 / hz; c.bell.port1.close(); let free = 0; for (let t = 0; t < 12000;) { t = Math.ceil(Math.max(t + .001, free) / v) * v; T = t; free = t + .3; if (c.due(t + (rnd() - .5) * jit, new Level(true).aim(c.sync))) c.js = js, free = t + js } return c.sync }
   const aim = s => new Level(true).aim(s); for (const hz of [24, 30, 50, 60, 120]) for (const js of [4, 12, 22]) { const want = aim(1000 / hz), got = aim(beat(hz, js)); assert(Math.abs(got - want) < 1.5, `a screen of ${hz} with ${js} ms of work: every ${got}, not ${want}`) }
-  for (const hz of [50, 60]) for (const js of [6, 12, 22]) for (let i = 0; i < 20; i++) { const want = aim(1000 / hz), got = aim(beat(hz, js, 5)); assert(Math.abs(got - want) < 3, `unevenly told, ${hz} with ${js}: every ${got}, not ${want}`) } performance.now = real; console.log('screens of 24, 30, 50, 60 and 120 a second are told apart, also by a busy machine') }
+  for (const hz of [50, 60]) for (const js of [6, 12, 22]) for (let i = 0; i < 20; i++) { const want = aim(1000 / hz), got = aim(beat(hz, js, 5)); assert(Math.abs(got - want) < 3, `unevenly told, ${hz} with ${js}: every ${got}, not ${want}`) } 
+  { const c = new Clock({ getExtension: () => null }); c.bell.port1.close(); T = 0; c.js = 4; c.more = 28; for (let i = 0, t = 0; i < 400; i++) { t += i % 2 ? 33.3 : 50; T = t; c.due(t, 33.3); c.js = 4 } assert(Math.abs(c.sync - 16.67) < 1, `copying makes it late, now two beats and now three: that’s no slow screen: ${c.sync}`) }
+  performance.now = real; console.log('screens of 24, 30, 50, 60 and 120 a second are told apart, also by a busy machine') }
 
 // ---- computers. gpu is for today's full picture
 r = see('computer: strong', { tv: false, cpu: 4, gpu: 6 }); assert.equal(r.name, 'full'); assert.equal(r.log.length, 0)
@@ -52,7 +68,7 @@ r = see('computer: 144 pictures a second', { tv: false, cpu: 4, gpu: 6, sync: 10
 
 // ---- never while somebody might notice, and never back and forth
 { const calm = t => t % 9000 < 1500; const L = machine({ cpu: 20, gpu: 85, calm }); for (const l of L.log) assert(calm(l.t * 1000) || calm(l.t * 1000 - 60), 'only when it’s quiet'); assert(L.log.length) }
-let most = 0; for (let i = 0; i < 400; i++) { const tv = rnd() < .6, o = { tv, cpu: 3 + rnd() * 40, gpu: 4 + rnd() ** 2 * (tv ? 110 : 90), sync: [16.67, 16.67, 20, 33.3, 8.33][Math.floor(rnd() * 5)], timer: rnd() < .7, noise: .05 + rnd() * .5, wrong: .7 + rnd() * .6, secs: 240 }, m = machine(o), flips = m.log.filter((l, i) => i > 1 && l.at === m.log[i - 2].at && l.half === m.log[i - 2].half).length
+let most = 0; for (let i = 0; i < 400; i++) { const tv = rnd() < .6, o = { tv, cpu: 3 + rnd() * 40, gpu: 4 + rnd() ** 2 * (tv ? 110 : 90), sync: [16.67, 16.67, 20, 33.3, 8.33][Math.floor(rnd() * 5)], timer: rnd() < .7, noise: .05 + rnd() * .5, wrong: .7 + rnd() * .6, secs: 240, copy: rnd() < .4 ? 2 + rnd() * 40 : 0 }, m = machine(o), flips = m.log.filter((l, i) => i > 1 && l.at === m.log[i - 2].at && l.half === m.log[i - 2].half).length
   most = Math.max(most, m.log.length); assert(m.log.length <= 9 && flips <= 4, `goes back and forth: ${JSON.stringify(o)} ${JSON.stringify(m.log)}`) } console.log('400 machines for four minutes each: at most', most, 'changes')
 
 // ---- everyone at once, or taking turns

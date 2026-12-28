@@ -6,9 +6,11 @@ const odds = (calm: number) => share(HABIT.flatMap(h => SPREAD.map((s, i) => (ca
 /** the odds of each habit and spread: most strangers are about in time, but whoever a phone is passed to could be anything */ const START = odds(.8), PASSED = odds(0)
 export class Timing {
   private m = new Map<string, { odds: number[]; bias: number }>()
-  bias(id: string | null) { return id ? this.m.get(id)?.bias ?? 0 : 0 }
+  /** ms everyone sees the picture later than the game's clock, where the page itself knows. It's taken off for everybody and never taken for a habit, so it may change at any time. */ late = 0
+  bias(id: string | null) { return id ? (this.m.get(id)?.bias ?? 0) + this.late : 0 }
   /** Every swing shifts the odds. One in five may be a wild one that says nothing, and now and then the phone goes to somebody else. */
-  learn(id: string | null, raw: number) {
+  learn(id: string | null, seen: number) {
+    const raw = seen - this.late
     if (!id || Math.abs(raw) > 520) return
     const n = SPREAD.length, o = share((this.m.get(id)?.odds ?? START).map((p, i) => (p * .96 + PASSED[i] * .04) * (.8 * bell(raw - HABIT[i / n | 0], SPREAD[i % n]) + .0005)))
     // the habit is where the odds are about even, a touch to the late side, as the latest swings come too late to be heard

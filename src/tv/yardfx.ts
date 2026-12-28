@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { V, rnd, rr, type P3 } from './build'
-import { LOW } from './fx'
+import { LOW, SOFT } from './fx'
 export const wind = { value: 0 }
 /** round patches mown short: x, z, radius. A radius of 0 is no patch. */
 export const cuts = { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, strip = { value: new T.Vector4() }
@@ -61,7 +61,7 @@ export function swaying(o: T.MeshLambertMaterialParameters = {}, amount = 1) {
 export const loosen = (g: T.BufferGeometry, f: (x: number, y: number, z: number) => number) => { const p = g.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < p.count; i++) a[i] = f(p.getX(i), p.getY(i), p.getZ(i)); g.setAttribute('loose', new T.BufferAttribute(a, 1)); return g }
 
 /* ---------- soft dark patches where things touch the ground ---------- */
-const blobTex = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.35, '#ffffffb8'); g.addColorStop(.7, '#ffffff38'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) }
+const blobTex = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d', SOFT)!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.35, '#ffffffb8'); g.addColorStop(.7, '#ffffff38'); g.addColorStop(1, '#ffffff00'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c) }
 export class Blobs {
   mesh: T.InstancedMesh; private o = new T.Object3D(); private a: Float32Array; private n = 0
   constructor(private max = 48) {

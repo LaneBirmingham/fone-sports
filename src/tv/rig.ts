@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { V, UP, box, cyl, sph, clamp, type P3 } from './build'
+import { SOFT } from './fx'
 
 export type Look = { skin: string; shorts: string; hat?: string; cap?: string; bush?: string; hair?: string; band?: string; bun?: boolean; tail?: boolean; mullet?: boolean; shades?: boolean; specs?: boolean; belly?: number; bare?: boolean; shoe?: string; brow?: string }
 export type Face = 'calm' | 'blink' | 'smile' | 'grin' | 'effort' | 'ooh' | 'sad' | 'focus' | 'left' | 'right' | 'wince'
@@ -24,7 +25,7 @@ export const bodyMat = skinMat({ vertexColors: true })
 /* ---------- faces, drawn once at start-up ---------- */
 let atlas: T.MeshLambertMaterial | null = null
 function faces() {
-  if (atlas) return atlas; const C = 256, c = document.createElement('canvas'); c.width = c.height = C * 4; const x = c.getContext('2d')!
+  if (atlas) return atlas; const C = 256, c = document.createElement('canvas'); c.width = c.height = C * 4; const x = c.getContext('2d', SOFT)!
   const INK = '#2a1712'
   FACES.forEach((f, i) => {
     x.save(); x.translate(i % 4 * C + C / 2, (i >> 2) * C + C / 2); x.lineCap = x.lineJoin = 'round'

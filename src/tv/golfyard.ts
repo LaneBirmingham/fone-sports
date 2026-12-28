@@ -3,6 +3,7 @@ import * as T from 'three'
 import { Batch, box, cyl, sph, type P3 } from './build'
 import { Blobs, mown } from './yardfx'
 import { CUP, GREEN, type Hole, type Thing } from '../sports/golf-rules'
+import { SOFT } from './fx'
 
 const BUCKET = ['#e4572e', '#2e86ab', '#f3b32a']
 function thing(b: Batch, t: Thing) {
@@ -18,7 +19,7 @@ function thing(b: Batch, t: Thing) {
   } })
 }
 /** the number on the tea towel tied to the broomstick */
-function towel(n: number, c: string) { const e = document.createElement('canvas'); e.width = 192; e.height = 128; const x = e.getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 192, 128); x.strokeStyle = '#fffaf0'; x.lineWidth = 7; x.strokeRect(12, 12, 168, 104); x.fillStyle = '#fffaf0'; x.font = '400 92px Shrikhand, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(n), 94, 69); const t = new T.CanvasTexture(e); t.colorSpace = T.SRGBColorSpace; return t }
+function towel(n: number, c: string) { const e = document.createElement('canvas'); e.width = 192; e.height = 128; const x = e.getContext('2d', SOFT)!; x.fillStyle = c; x.fillRect(0, 0, 192, 128); x.strokeStyle = '#fffaf0'; x.lineWidth = 7; x.strokeRect(12, 12, 168, 104); x.fillStyle = '#fffaf0'; x.font = '400 92px Shrikhand, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(n), 94, 69); const t = new T.CanvasTexture(e); t.colorSpace = T.SRGBColorSpace; return t }
 
 export type Laid = { g: T.Group; flag: T.Group; mat: T.Mesh | null; water: T.Mesh | null; free(): void }
 /** n is the number on the flag; people is how many tee off side by side */

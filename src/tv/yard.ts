@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Batch, V, M, box, cyl, sph, rnd, rr, type P3 } from './build'
 import { YARD, WASHING } from '../sports/yard-size'
-import { CAST, LOW } from './fx'
+import { CAST, LOW, SOFT } from './fx'
 import { Blobs, blades, cloth, flock, joined, lawnMesh, loosen, mown, motes, petals, swaying } from './yardfx'
 import { crokinoleSet } from './crokboard'
 export { YARD }
@@ -124,7 +124,7 @@ function grounded(scene: T.Scene, sets: Record<SetName, T.Group>) {
 function sky(s: T.Scene) {
   const c = (h: string) => ({ value: new T.Color(h) }), vs = 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
   // clear blue up top, peach at the fence line, a glow where the sun is, and long flat arvo clouds painted once into a texture
-  const w = 1024, h = 256, cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2; const x = cv.getContext('2d')!; x.scale(2, 2)
+  const w = 1024, h = 256, cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2; const x = cv.getContext('2d', SOFT)!; x.scale(2, 2)
   const puff = (X: number, Y: number, W: number, n: number) => { for (const [dy, col, k] of [[3, '#f0bb9b', 1], [0, '#ffe6c8', .97], [-3, '#fff3df', .8]] as const) for (const o of [-w, 0, w]) { x.save(); x.beginPath(); x.rect(X + o - W, 0, W * 2, Y + 1); x.clip(); x.fillStyle = col; x.beginPath(); for (let i = 0; i < n; i++) { const u = i / (n - 1), r = (3 + 13 * Math.sin(u * Math.PI) * (.6 + .4 * Math.sin(i * 2.7 + X))) * k * W / 130, c = X + (u - .5) * W + o; x.moveTo(c + r * 1.35, Y + dy - r * .5); x.ellipse(c, Y + dy - r * .5, r * 1.35, r, 0, 0, 7) } x.fill(); x.restore() } }
   for (const [X, Y, W, n] of [[70, 176, 120, 9], [330, 150, 130, 10], [470, 196, 84, 7], [610, 168, 130, 10], [800, 138, 150, 11], [930, 190, 90, 7], [210, 204, 70, 6]]) puff(X, Y, W, n)
   const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.generateMipmaps = true

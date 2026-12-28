@@ -2,7 +2,7 @@
 import * as T from 'three'
 import { Batch, box, cyl, sph, type P3 } from './build'
 import { Blobs, joined } from './yardfx'
-import { CAST, LOW } from './fx'
+import { CAST, LOW, SOFT } from './fx'
 import { DISC, EDGE, HOLE, IN10, IN15, LINE, PEG, PEGS, RIM } from '../sports/crokinole-rules'
 
 export const K = .058, TOP = .64, CZ = -1.5, SEAT = 1.48, SIT = .36, THICK = .026, SHELF = 15.98
@@ -14,7 +14,7 @@ const CRATE = ['#2f6fb0', '#d5482f', '#2f8a56', '#e2a21f']
 
 /** painted by hand, one wet weekend */
 function face() {
-  const S = CAST || LOW ? 1024 : 1536, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!, u = S / 2 / EDGE, INK = '#3f2718'; x.translate(S / 2, S / 2)
+  const S = CAST || LOW ? 1024 : 1536, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', SOFT)!, u = S / 2 / EDGE, INK = '#3f2718'; x.translate(S / 2, S / 2)
   const disc = (r: number, f: string) => { x.fillStyle = f; x.beginPath(); x.arc(0, 0, r * u, 0, 7); x.fill() }; disc(EDGE + .3, '#b9773f'); disc(LINE, '#e5b06a'); disc(IN10, '#f1cd8e'); disc(IN15, '#fae6b8')
   let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647; x.lineCap = 'round'; for (let i = 0; i < 300; i++) { const y = (rnd() - .5) * S, w = 1 + rnd() * 3; x.strokeStyle = rnd() > .5 ? '#8a4f2210' : '#fff3d012'; x.lineWidth = w; x.beginPath(); const a = (rnd() - .5) * S; x.moveTo(a, y); x.bezierCurveTo(a + 150, y + (rnd() - .5) * 14, a + 320, y + (rnd() - .5) * 14, a + 300 + rnd() * 420, y + (rnd() - .5) * 10); x.stroke() }
   x.strokeStyle = INK; for (const [r, w] of [[LINE, .15], [IN10, .13], [IN15, .13]]) { x.lineWidth = w * u; x.beginPath(); x.arc(0, 0, r * u, 0, 7); x.stroke() } x.lineWidth = .13 * u; for (let i = 0; i < 4; i++) { const a = (i + .5) * Math.PI / 2; x.beginPath(); x.moveTo(Math.sin(a) * IN10 * u, Math.cos(a) * IN10 * u); x.lineTo(Math.sin(a) * LINE * u, Math.cos(a) * LINE * u); x.stroke() }

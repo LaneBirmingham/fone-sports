@@ -6,6 +6,7 @@ import { KEYS, Spring, foot, mix, type Pose } from './motion'
 import { POSE } from './poses'
 import { SKIN, TINT } from '../fit'
 import { blobs } from './yardfx'
+import { SOFT } from './fx'
 export * from './poses'
 export type { Face } from './rig'
 export type Item = 'none' | 'racket' | 'bat' | 'ball' | 'phone' | 'club' | 'putter'
@@ -46,7 +47,7 @@ export class Person {
     const s = new T.Shape(); s.moveTo(-.045, .2); s.lineTo(-.082, .3); s.lineTo(-.086, .74); s.quadraticCurveTo(-.08, .84, 0, .85); s.quadraticCurveTo(.08, .84, .086, .74); s.lineTo(.082, .3); s.lineTo(.045, .2); const blade = new T.ExtrudeGeometry(s, { depth: .034, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 1, curveSegments: 4 }).translate(0, 0, -.017)
     grp('bat', V3(cyl(.026, .024, .36, 8), '#e4572e', [0, .04, 0]), ...[-.08, -.02, .04, .1, .16].map(y => V3(cyl(.0285, .0285, .012, 8), '#a83a1d', [0, y, 0])), V3(blade, '#e8c98f'), V3(new T.CylinderGeometry(.0, .075, .5, 3).scale(1, 1, .45), '#d9b274', [0, .56, -.034]), V3(box(.13, .11, .006), '#e4572e', [0, .36, .032]), V3(box(.13, .03, .006), '#fffaf0', [0, .45, .032]))
     const r = grp('racket', V3(new T.TorusGeometry(.19, .021, 7, 26).scale(.86, 1.12, 1), '#f4efe4', [0, .5, 0], [0, 0, 0], .1), V3(cyl(.021, .024, .16, 8), '#f4efe4', [0, .22, 0]), V3(cyl(.03, .034, .24, 8), color, [0, .04, 0]))
-    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 3; for (let i = 4; i < 64; i += 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.moveTo(0, i); x.lineTo(64, i); x.stroke() } const net = new T.Mesh(new T.CircleGeometry(.19, 24).scale(.86, 1.12, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, opacity: .75, side: T.DoubleSide, forceSinglePass: true, depthWrite: false })); net.position.y = .5; r.add(net)
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d', SOFT)!; x.strokeStyle = '#fff'; x.lineWidth = 3; for (let i = 4; i < 64; i += 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.moveTo(0, i); x.lineTo(64, i); x.stroke() } const net = new T.Mesh(new T.CircleGeometry(.19, 24).scale(.86, 1.12, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, opacity: .75, side: T.DoubleSide, forceSinglePass: true, depthWrite: false })); net.position.y = .5; r.add(net)
     // golf clubs: a dark grip, a thin shaft, and a head that sits out toward the toe
     const stick = (n: Item, L: number, ...head: T.BufferGeometry[]) => grp(n, V3(cyl(.021, .026, .3, 8), '#2b2226', [0, .0, 0]), V3(cyl(.0115, .0115, .03, 6), color, [0, .165, 0]), V3(cyl(.0125, .015, L - .15, 6), '#dfe4e8', [0, .15 + (L - .15) / 2, 0]), ...head)
     stick('club', CLUB.club, V3(new T.BoxGeometry(.17, .085, .028).rotateX(-.3), '#c3cbd2', [.062, CLUB.club, .004]), V3(box(.03, .1, .034), '#8d979f', [-.004, CLUB.club - .02, 0])); stick('putter', CLUB.putter, V3(box(.2, .055, .075), '#e4572e', [.05, CLUB.putter, -.01]), V3(box(.03, .057, .08), '#fffaf0', [.05, CLUB.putter, -.01]))
