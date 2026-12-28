@@ -10,33 +10,36 @@ const pid = store.get('fs-id') ?? Array.from(crypto.getRandomValues(new Uint8Arr
 
 type Stage = 'find' | 'scan' | 'tap' | 'nomotion' | 'practice' | 'play'
 /** What the big screen wants this phone to show. mode: swing a pad, tap to catch, or slide a thumb to aim, or golf, which is both, with gentle swings */
-type Cue = { big: string; sub?: string; mode?: 'swing' | 'tap' | 'aim' | 'menu' | 'golf' | 'flick'; min?: number; /** golf: far enough back, in degrees */ zone?: [number, number]; name?: string; color?: string; choices?: { k: string; label: string; sub?: string; on?: boolean }[]; quit?: boolean; buzz?: number | number[]; key?: string }
+type Cue = { big: string; sub?: string; mode?: 'swing' | 'tap' | 'aim' | 'menu' | 'golf' | 'flick'; min?: number; /** golf: far enough back, in degrees */ zone?: [number, number]; name?: string; color?: string; choices?: { k: string; label: string; sub?: string; on?: boolean }[]; quit?: boolean; buzz?: number | number[]; key?: string; stats?: boolean }
 let stage: Stage = 'find', link: PhoneLink, room = '', cue: Cue = { big: '' }, me = { name: '', color: '#e4572e' }
 const det = new Detector(), path = new Path(), club = new ClubSwing()
-let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = []
+let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = [], bad = false, games = 0, since = 0
 
 const root = document.body, $ = (id: string) => document.getElementById(id)!
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 
+/** a phone in a fist, thumb on the screen */
+const HAND = '<svg id="hand" viewBox="0 0 120 120"><path d="M66 78c14-4 26 4 25 20l-1 22H42l-4-26z" fill="#f2b48a"/><rect x="36" y="8" width="46" height="86" rx="9" fill="#2b1d14"/><rect x="41" y="15" width="36" height="71" rx="4" fill="#fffdf6"/><g fill="#f2b48a"><rect x="26" y="50" width="18" height="13" rx="6.500"/><rect x="25" y="64" width="18" height="13" rx="6.500"/><rect x="27" y="78" width="17" height="13" rx="6.500"/></g><g class="thumb"><circle cx="60" cy="52" r="15" fill="#a5c36b"/><path d="M92 100c4-18-4-32-22-49-7-6-17 1-12 9 8 12 11 20 11 34z" fill="#e59f72"/></g></svg>'
 export async function start(code: string | null) {
   root.className = 'phone'
-  root.innerHTML = `<header><button id="name"></button><button id="quit">Leave game</button></header><main id="pad"><div id="big"></div><p id="sub"></p><button id="act"></button><div id="choices"></div><div id="rail"><i></i><span>Move your disc</span></div></main><section id="wear" hidden></section><footer id="foot"></footer>`
+  root.innerHTML = `<header><button id="name"></button><button id="quit">Leave game</button></header><main id="pad">${HAND}<div id="big"></div><p id="sub"></p><button id="act"></button><div id="choices"></div><div id="rail"><i></i><span>Move your disc</span></div></main><section id="wear" hidden></section><footer id="foot"></footer>`
   $('act').onclick = act; $('name').onclick = () => link?.slow({ k: 'shuffle' })
   $('quit').onclick = () => { if (!leaving) { leaving = true; setTimeout(() => { leaving = false; paint() }, 2500) } else { leaving = false; link.slow({ k: 'pick', c: 'quit' }) } paint() }
   $('choices').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('[data-c]'); if (b) { navigator.vibrate?.(15); if (b.dataset.c === 'look') { wearing = true; paint() } else link.slow({ k: 'pick', c: b.dataset.c }) } }
   $('wear').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('[data-r]'); if (!b) return; navigator.vibrate?.(12); if (b.dataset.r === 'done') wearing = false; else { fit = swap(fit, +b.dataset.r!, +b.dataset.n!); store.set('fs-fit', fit); link.slow({ k: 'fit', f: fit }) } paint() }
-  grips(); paint()
+  $('choices').addEventListener('scroll', edge); addEventListener('resize', () => setTimeout(paint, 60)); grips(); paint()
   home = await fetch('api/info').then(r => r.json()).then(r => { keep = !!r.rec; return !!r.home }, () => false)
+  if (code && !/^[A-Z]{4}$/i.test(code)) { code = null; bad = true }
   if (!code && !home) { stage = 'scan'; paint(); return }
   while (!(room = (code ?? '').toUpperCase())) {
-    code = await fetch('api/room').then(r => r.json()).then(r => r.room, () => '')
+    code = await fetch('api/room').then(r => r.json()).then(r => { games = r.n ?? 0; return r.room }, () => ''); paint()
     if (!code) await new Promise(r => setTimeout(r, 1500))
   }
   link = new PhoneLink(room, pid, recv, () => { if (link?.tv) hello(); paint() })
-  stage = 'tap'; paint()
+  stage = 'tap'; since = now(); setTimeout(paint, 2600); paint()
   setInterval(flush, 1000); setInterval(paint, 1000)
 }
-const hello = () => link.slow({ k: 'hello', ready: stage === 'play', ...(ok(store.get('fs-fit')) ? { fit: store.get('fs-fit') } : {}), w: innerWidth, h: innerHeight })
+const hello = () => link.slow({ k: 'hello', ready: stage === 'play', hid: document.hidden, ...(ok(store.get('fs-fit')) ? { fit: store.get('fs-fit') } : {}), w: innerWidth, h: innerHeight })
 
 /* ---------- one tap turns everything on ---------- */
 async function act() {
@@ -51,7 +54,7 @@ async function act() {
   setTimeout(() => { if (now() - lastMotion > 1500) { stage = 'nomotion'; paint() } }, 1800)
 }
 async function awake() { try { await (navigator as any).wakeLock?.request('screen') } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && stage !== 'find' && stage !== 'tap') awake() })
+document.addEventListener('visibilitychange', () => { link?.slow({ k: 'hid', on: document.hidden }); if (!document.hidden && stage !== 'find' && stage !== 'tap') awake() })
 
 /* ---------- the pad: grip, tap and slide ---------- */
 function grips() {
@@ -107,7 +110,7 @@ function learned() { stage = 'play'; navigator.vibrate?.([40, 50, 40]); sfx.join
 /* ---------- messages from the big screen ---------- */
 const seen = new Set<number>()
 function recv(m: Msg) {
-  if (m.k === 'you') { me = { name: m.name, color: m.color }; known = m.known; if (ok(m.fit)) fit = m.fit; taken = m.taken ?? [] }
+  if (m.k === 'you') { me = { name: m.name, color: m.color }; known = m.known; if (!known && stage === 'play') hello(); /* there was no room when we said hello, and now there is */ if (ok(m.fit)) fit = m.fit; taken = m.taken ?? [] }
   else if (m.k === 'cue') { const fresh = m.c.key !== cue.key || m.c.big !== cue.big; cue = m.c; if (fresh) { note = ''; if (cue.buzz) navigator.vibrate?.(cue.buzz) } }
   else if (m.k === 'res') {
     if (seen.has(m.id)) return; seen.add(m.id)
@@ -121,23 +124,26 @@ function flash() { root.classList.remove('flash'); void root.offsetWidth; root.c
 
 function paint() {
   const on = link?.tv, set = (big: string, sub = '', btn = '') => { if ($('big').textContent !== big) $('big').textContent = big; $('sub').textContent = sub; $('act').textContent = btn; $('act').hidden = !btn }
-  const live = on && stage === 'play', col = live && cue.color || me.color, menu = live && cue.mode === 'menu', noting = live && note && now() - noteT < 1400; if (!menu || cue.key !== 'lobby') wearing = false
+  const live = on && stage === 'play', col = live && cue.color || me.color, menu = live && cue.mode === 'menu', own = cue.key === 'left' || cue.key === 'hold', noting = (live || on && stage === 'practice') && note && now() - noteT < 1400; if (!menu || cue.key !== 'lobby') wearing = false
   root.style.setProperty('--me', col); root.dataset.stage = stage; root.dataset.mode = live ? cue.mode ?? 'swing' : ''
-  $('name').innerHTML = me.name ? (menu || !live ? `${esc(me.name)} <i>new name</i>` : esc(cue.name ?? me.name)) : ''; ($('name') as HTMLButtonElement).disabled = live && !menu
-  $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
-  if (stage === 'scan') set('Scan to play', 'Open this page on a computer or TV, then point your camera at the code it shows')
-  else if (stage === 'find') set('Looking for the game', 'Open Fone Sports on the big screen, or scan its code')
-  else if (!on) set(link?.up ? 'Waiting for the big screen' : 'Reconnecting', link?.up ? `Open Fone Sports there. Code ${room}` : 'Stay close, this fixes itself')
-  else if (stage === 'tap') set('Your phone is the bat', '', 'Tap to play')
+  $('name').innerHTML = me.name ? (menu && !own || !live ? `${esc(me.name)} <i>Change name</i>` : esc(cue.name ?? me.name)) : ''; ($('name') as HTMLButtonElement).disabled = live && (!menu || own)
+  $('hand').toggleAttribute('hidden', !on); $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
+  if (stage === 'scan') bad ? set('Scan the sheet again', 'That link is not complete') : set('Scan to play', 'Open this page on a computer or TV, then point your camera at the sheet it shows')
+  else if (stage === 'find') games > 1 ? set(`${games === 2 ? 'Two' : games} games are on`, 'Scan the sheet on the screen you want') : set('No game yet', 'Open Fone Sports on the big screen')
+  else if (!on) link?.up ? now() - since < 2500 ? set('Looking for the game') : set('Where’s the big screen?', 'Open Fone Sports there, then scan the sheet') : set('Reconnecting', 'Stay close, this fixes itself')
+  else if (stage === 'tap') set('Your phone is the controller', '', 'Tap to play')
   else if (stage === 'nomotion') set('No motion from this phone', 'In Chrome, tap the icon left of the address, open Permissions and allow Motion sensors. Then try again.', 'Try again')
-  else if (stage === 'practice') set(holding() ? 'Swing!' : 'Hold and swing', holding() ? 'One big one, like you mean it' : 'Thumb on the screen, tight grip, one good swing')
   else if (noting) set(note)
+  else if (stage === 'practice') set(holding() ? 'Swing!' : 'Hold and swing', holding() ? 'One big one, like you mean it' : 'Thumb on the screen, tight grip, one good swing')
   else set(cue.big, cue.sub)
   const ch = live && !(noting && cue.mode !== 'menu') ? cue.choices ?? [] : [], html = ch.map(c => `<button data-c="${esc(c.k)}" class="${c.on ? 'on' : ''} ${c.k.replace(/\W.*/, '')}">${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('')
-  if (($('choices') as any)._h !== html) { ($('choices') as any)._h = html; $('choices').innerHTML = html } $('choices').hidden = !ch.length
+  if (($('choices') as any)._h !== html) { ($('choices') as any)._h = html; $('choices').innerHTML = html } $('choices').hidden = !ch.length; edge()
   $('wear').hidden = !wearing; $('pad').hidden = wearing; if (wearing) wardrobe()
-  $('foot').textContent = stage === 'tap' && keep && !home ? 'How your phone moves is saved, with no names, to make the game better' : link && on ? `${link.direct ? 'Direct link' : 'Through server'}${link.rtt ? `, ${Math.max(1, Math.round(link.rtt / 2))} ms` : ''}` : ''
+  $('foot').textContent = stage === 'tap' && keep && !home ? 'How your phone moves is saved, with no names, to make the game better' : link && on && cue.stats ? `${link.direct ? 'Direct link' : 'Through server'}${link.rtt ? `, ${Math.max(1, Math.round(link.rtt / 2))} ms` : ''}` : ''
 }
+
+/** more buttons below: the last one showing fades, so people know to push it up */
+function edge() { const c = $('choices'); c.classList.toggle('more', c.scrollHeight - c.clientHeight - c.scrollTop > 6) }
 
 /* ---------- hat, hair and shirt: every choice shows you wearing it ---------- */
 function wardrobe() {

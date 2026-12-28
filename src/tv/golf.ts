@@ -7,7 +7,7 @@ import { blobs } from './yardfx'
 import { lay, flutter, type Laid } from './golfyard'
 import { Gauge } from './gauge'
 import { ADDRESS, CLUB, Dog, POSE, bob, clap, golfBack, golfThru, jump, pump, tweak, type Face } from './person'
-import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Who } from './sport'
+import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo, type Who } from './sport'
 
 const store = { get: (k: string) => { try { return +(localStorage.getItem(k) ?? 0) } catch { return 0 } }, set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)) } catch {} } }
 const RANGE: Record<Club, number> = { iron: 25.7, wedge: 16.7, putter: 8.5 }, TICK: Record<Club, number> = { iron: 5, wedge: 5, putter: 2 }, TOP = 1.18, FULL: Record<'putt' | 'swing', number> = { putt: 48, swing: 135 }
@@ -46,11 +46,12 @@ class Round {
     if (G.phase !== 'aim' && G.phase !== 'walk') return { ...base, mode: 'golf', min: CLUBS[g.club].min, big: 'Watch it go', sub: '', key: 's' }
     const C = CLUBS[g.club], first = !this.told, z = this.zone; return { ...base, mode: 'golf', min: C.min, ...(z ? { zone: [reach(g.club, z.lo), reach(g.club, z.hi)].map(Math.round) as [number, number] } : {}), big: this.putt ? 'Putt it' : first ? 'Hold and swing' : `${Math.round(G.course.dist(g.p))} metres`, sub: this.putt ? this.x.guides ? 'Hold the screen. Rock it back till it buzzes, then through.' : 'Hold the screen. Rock it back and through, gently.' : this.x.guides ? 'Point it at the ground like a club. Back till it buzzes, then through.' : 'Point it at the ground like a club. Further back goes further.', choices: [{ k: 'club', label: C.name, sub: 'Tap for another club' }], buzz: 35, key: `a${G.n}-${g.strokes}-${g.id}` }
   }
+  todo(): Todo[] { const G = this.G, g = this.x.guides; return G.phase === 'aim' || G.phase === 'walk' ? [{ id: G.who.id, k: this.putt ? 'putt' : 'chip', v: this.n > 1 ? this.v : undefined, text: this.putt ? 'Hold the screen and rock it back and through, gently' : g ? 'Hold the screen, swing back till the ring’s on the bucket, then through' : 'Hold the screen, swing back and through. Further back goes further' }] : [] }
 
   private on(e: GolfEvent) {
     const x = this.x, S = x.stage, t = performance.now(), me = () => this.G.who.id
     if (e.type === 'hole') { queueMicrotask(() => this.view.dress(this.G.n)); this.sinkT = -1e9; this.trail.fade(); if (this.v === 0) queueMicrotask(() => x.say(e.hole.name, `Hole ${e.n + 1}, par ${e.hole.par}`, 2400)) }
-    if (e.type === 'turn') { this.turnT = t; this.strikeT = this.practT = -1e9; this.back = 0; this.lean = 1; this.lastB = null; this.fresh = true; this.quiet = 0; this.trail.fade(); if (this.people.length > 1) this.say(e.g.name, e.g.strokes ? `Shot ${e.g.strokes + 1}` : 'On the tee', 1300); else if (!e.g.strokes) this.say('', this.G.hole.tip, 2200) }
+    if (e.type === 'turn') { this.turnT = t; this.strikeT = this.practT = -1e9; this.back = 0; this.lean = 1; this.lastB = null; this.fresh = true; this.quiet = 0; this.trail.fade(); if (this.people.length > 1) this.say(e.g.name, e.g.strokes ? `Shot ${e.g.strokes + 1}` : 'On the tee', 1300); else if (!e.g.strokes && this.G.hole !== HOLES[0] /* its tip is what everyone is told first anyway */) this.say('', this.G.hole.tip, 2200) }
     if (e.type === 'club') { sfx.tick() }
     if (e.type === 'strike') {
       this.strikeT = t; this.told++; this.lipped = false; const p = this.G.power, wild = p > 1.04; e.club === 'putter' ? sfx.putt() : sfx.chip(p); if (e.club !== 'putter') { S.puff(this.G.from, 5, '#8fae4c', .08, .9); S.burst(this.G.from, { n: 7, colors: ['#6f9440', '#8fae4c', '#6b4f36'], speed: 1.4, up: 1.9, size: .06, life: 520 }) } if (wild) { S.shake(.05, this.v); this.tip(any(['Easy, tiger!', 'Bit much!', 'Settle down!']), off(this.G.from, this.G.who.aim, 0, .5, 1.2)) }
@@ -79,7 +80,7 @@ class Round {
 
   tick(t: number, dt: number) {
     const G = this.G, x = this.x; this.wasPutt = this.putt; G.tick(t); const g = G.who, a = g.aim, putt = this.putt, aiming = G.phase === 'aim' || G.phase === 'walk'
-    if (G.phase === 'aim' && x.away(g.id)) { this.quiet ||= t; if (t - this.quiet > 6000) { G.swing(g.id, -1, t, t); G.confirm(g.id, -1, reach(g.club, G.need.p), 0); this.quiet = 0 } } else this.quiet = 0 // walked off: the shot plays itself
+    if (G.phase === 'aim' && x.away(g.id)) { this.quiet ||= t; if (t - this.quiet > (x.patience?.(g.id) ?? 6000)) { G.swing(g.id, -1, t, t); G.confirm(g.id, -1, reach(g.club, G.need.p), 0); this.quiet = 0 } } else this.quiet = 0 // walked off: the shot plays itself
     // ---- the phone is the club, all the way back and all the way down
     const F = aiming ? x.feel(g.id) : null, deg = F?.back ?? 0, full = FULL[putt ? 'putt' : 'swing'], held = !F || F.held, p = G.phase === 'hit' ? this.went : F && G.phase === 'aim' && F.far > 7 ? strength(g.club, F.far) : 0
     if (p) this.went = p; if (F && G.phase === 'aim' && deg === 0 && this.was > 12 && this.went > .04 && !held && t - this.practT > 500) { this.practT = t; this.practP = this.went; sfx.whoosh(.2) } this.was = deg; this.top = lerp(this.top, p, 1 - Math.exp(-dt / (p > this.top ? 24 : 80)))
@@ -159,6 +160,8 @@ export class GolfView implements Sport {
   aim(id: string, d: number) { this.of(id)?.G.turn(id, d) }
   pick(id: string, c: string) { if (c === 'club') this.of(id)?.G.club(id) }
   cue(id: string): Cue { return this.of(id)!.cue(id, this.rounds.filter(r => !r.idle).map(r => r.G.who.name)) }
+  todo() { return this.rounds.flatMap(r => r.todo()) }
+  progress() { return `Hole ${this.rounds[0].G.n + 1} of ${this.holes.length}` }
   /** put this hole's things out */
   dress(n: number) { if (this.laidN === n || !this.rounds.length && n) return; this.laidN = n; this.laid?.free(); this.laid = lay(this.x.stage.yard.golf, HOLES[this.holes[n]], n, this.rounds.length || 1); this.x.stage.tidy() }
   hit(n: string, _p: P3, t: number) { if (n === 'dog') this.dogT = t; if (n === 'tramp') this.boingT = t; if (n === 'flag') this.flagT = t }

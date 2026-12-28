@@ -256,7 +256,7 @@ func (h *hub) only(w http.ResponseWriter, _ *http.Request) {
 		code = ""
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(enc(map[string]string{"room": code}))
+	w.Write(enc(map[string]any{"room": code, "n": n})) // how many, so a phone can say why it has to scan
 }
 
 // recorder keeps raw motion and results from games, one file per room and day. Nothing in them says who anyone is:

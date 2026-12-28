@@ -6,7 +6,7 @@ import { V, clamp, ease, lerp, type P3 } from './build'
 import { POSE, LOCALS, DELIVERY, Dog, Person, batting, bob, clap, clip, jump, mix, pump, throwing, tweak, type Face, type Pose } from './person'
 import { Replay, Tape } from './replay'
 import { blobs } from './yardfx'
-import { any, esc, type Ctx, type Cue, type Rank, type Sport } from './sport'
+import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo } from './sport'
 
 const TOP = -10.6, STAND = { x: -.56, z: PITCH.bat }
 const LINES: Record<string, string[]> = {
@@ -23,7 +23,7 @@ export class CricketView implements Sport {
   private fieldT = -1e9; private throwT = -1e9; private outT = -1e9; private bigT = -1e9; private how = ''; private view: { p: P3; f?: Fielder } | null = null; private trailOn = true; private t = 0; private seenHoist = false; private catchT = -1e9; private pickT = -1e9; private dropT = -1e9; private sw = { from: -1e9, at: 0, go: 0, p: null as P3 | null, w: 0 }; private loft = 0; private lastHand: P3 | null = null; private picked: Fielder | null = null; private dropper = ''; private cut = true; private broken: number[] = []; private beat = 0; private let: number | null = null; private good = false; private near: P3 = [.1, 0, 3.1]; private far0: P3 = [.1, 0, 6.3]
   private tape: Tape; private rep: Replay | null = null; private due = 0; private frozen = 0; private held = 0; private landed = 0 // the game's clock stops for a replay, so it runs `held` ms behind the real one
   constructor(private x: Ctx, t: number) {
-    x.stage.yard.use('cricket'); this.dog = new Dog(x.stage.scene); this.C = new Cricket(x.people.map(p => ({ id: p.id, name: p.name, phone: p.phone })), x.quick || x.people.length > 2 ? 6 : 12, x.timing, e => this.on(e), t)
+    x.stage.yard.use('cricket'); this.dog = new Dog(x.stage.scene); this.C = new Cricket(x.people.map(p => ({ id: p.id, name: p.name, phone: p.phone })), x.quick || x.people.length > 2 ? 6 : 12, x.timing, e => this.on(e), t); this.C.gone = id => !!id && x.away(id)
     const nodes: Object3D[] = [x.stage.yard.cricket.lid, x.stage.yard.cricket.stumps, ...x.stage.yard.panes]; this.dog.g.traverse(o => { nodes.push(o) }); this.tape = new Tape([...x.people.map(p => x.body(p.id)), ...LOCALS.map((_, i) => x.local(i))], nodes)
     x.stage.shot([7, 5.5, 12], [0, 1, -4], 40, 0)
   }
@@ -52,14 +52,20 @@ export class CricketView implements Sport {
     return { ...base, mode: 'tap', big: 'You’re up next', sub: 'Have a drink, watch the ball', key: 'n' }
   }
 
+  todo(): Todo[] {
+    const C = this.C, bat = C.batter.id, bowl = C.bowler, g = this.x.guides; if (this.rep || C.phase !== 'break' && C.phase !== 'runup' && (C.phase !== 'flight' || C.bat)) return []
+    return [...bowl && C.phase !== 'flight' && !C.arm ? [{ id: bowl, k: 'bowl', soft: true, text: g ? 'Hold the screen, swing your arm over on the green' : 'Hold the screen, swing your arm over' }] : [], ...bat ? [{ id: bat, k: 'bat', soft: true, text: g ? 'Hold the screen, swing when the ball goes green' : 'Hold the screen, swing as the ball gets to you' }] : []]
+  }
+  progress() { const C = this.C, next = C.order[C.at + 1]; return `${C.batter.name} is batting, ${C.left} ball${C.left === 1 ? '' : 's'} left${next ? `, then ${next.name}` : ''}` }
+
   /* ---------- what happened ---------- */
   private on(e: CricketEvent) {
     const x = this.x, S = x.stage, C = this.C, t = this.now(), id = C?.batter.id ?? null
     if (e.type === 'innings') {
-      queueMicrotask(() => { const c = this.C, b = c.batter; this.hist = []; this.lidT = this.outT = -1e9; this.cut = true; x.say(`${b.name} to bat`, [c.target ? `${c.target} to win off ${c.left} balls` : '', c.bowler ? c.fielders.every(f => !f.owner || f.owner === c.bowler) ? `${c.bowlerName} bowls and catches` : 'Everyone else bowls and catches' : c.target ? '' : 'Can’t get out first ball'].filter(Boolean).join('. '), 3000) }); return
+      queueMicrotask(() => { const c = this.C, b = c.batter; this.hist = []; this.lidT = this.outT = -1e9; this.cut = true; x.say(`${b.name} to bat`, [c.target ? `${c.target} to win off ${c.left} balls` : '', c.bowler ? c.fielders.every(f => !f.owner || f.owner === c.bowler) ? `${c.bowlerName} bowls and catches` : 'Everyone else bowls and catches' : c.target ? '' : 'Can’t get out first ball'].filter(Boolean).join('. '), 2500) }); return
     }
     if (e.type === 'runup') { this.beat = 3; this.view = null; this.lidT = this.outT = this.bigT = this.fieldT = this.throwT = this.catchT = this.pickT = this.dropT = -1e9; this.how = ''; this.seenHoist = false; this.trailOn = true; this.tape.clear(); this.due = 0 }
-    if (e.type === 'release') { this.kmh = e.kmh; this.kmhT = t; sfx.whoosh(.25); if (C.bowler) x.reply(C.bowler, { hit: true, buzz: 25, snd: 'whoosh', say: e.full ? e.e === null ? 'No swing, easy ball' : e.e < 0 ? 'Too early, easy ball' : 'Too late, easy ball' : e.acc > .8 ? 'Beauty' : e.e! < 0 ? 'Bit early' : 'Bit late' }); if (C.bowler) { this.let = e.e; this.good = e.acc > .8; if (!x.guides) x.tip(e.full ? e.e === null ? 'No swing: easy ball' : e.e < 0 ? 'Too early: easy ball' : 'Too late: easy ball' : e.acc > .8 ? 'Beauty!' : e.e! < 0 ? 'Bit early' : 'Bit late', [.3, 2.7, -3.6], e.acc > .8 ? 'good' : '') } }
+    if (e.type === 'release') { this.kmh = e.kmh; this.kmhT = t; sfx.whoosh(.25); if (C.bowler) x.reply(C.bowler, { hit: !e.full, buzz: 25, snd: 'whoosh', say: e.full ? e.e === null ? 'No swing, easy ball' : e.e < 0 ? 'Too early, easy ball' : 'Too late, easy ball' : e.acc > .8 ? 'Beauty' : e.e! < 0 ? 'Bit early' : 'Bit late' }); if (C.bowler) { this.let = e.e; this.good = e.acc > .8; if (!x.guides) x.tip(e.full ? e.e === null ? 'No swing: easy ball' : e.e < 0 ? 'Too early: easy ball' : 'Too late: easy ball' : e.acc > .8 ? 'Beauty!' : e.e! < 0 ? 'Bit early' : 'Bit late', [.3, 2.7, -3.6], e.acc > .8 ? 'good' : '') } }
     if (e.type === 'shot') { this.sw.go = t; this.loft = clamp(e.loft / 50, 0, 1)
       const mid = e.q > .8, p = this.contact(), hit = () => { if (e.edge) { sfx.nick(); return } sfx.crack(e.power * e.q); S.pow(p, mid ? .3 + e.power * .2 : .18); S.burst(p, { n: mid ? 16 : 6, colors: ['#fffbe0', '#ffd27a'], speed: 3.4, up: 2, size: .07, life: 320 }) }; this.tape.mark(t, hit); hit(); if (!e.edge) { S.shake(mid ? .1 + e.power * .16 : .05); S.zoom(mid ? 3 + e.power * 4 : 1) }
       const w = e.edge ? e.e < 0 ? 'Skied it' : 'Nicked it' : mid ? 'Middled it!' : e.e < 0 ? 'Bit early' : 'Bit late'; x.tip(w, [p[0], 2.5, p[2]], mid ? '#ffe08a' : undefined); if (id) { x.reply(id, { hit: true, power: e.power * e.q, buzz: mid ? 70 : 25, snd: e.edge ? 'nick' : 'crack', say: w }); x.log({ shot: { id, n: e.n, e: Math.round(e.e), power: +e.power.toFixed(2), q: +e.q.toFixed(2), loft: Math.round(e.loft), bias: Math.round(x.timing.bias(id)), ball: C.ball } }) }

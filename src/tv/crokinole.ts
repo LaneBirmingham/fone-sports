@@ -6,7 +6,7 @@ import { Blobs } from './yardfx'
 import { CZ, Hand, K, SEAT, SHELF, TABLE, THICK, TOP, at, discShape, round } from './crokboard'
 import { Dog, LOCALS, POSE, bob, jump, lookOf, seated, type Face } from './person'
 import { Gauge } from './gauge'
-import { any, esc, type Ctx, type Cue, type Rank, type Sport } from './sport'
+import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo } from './sport'
 
 const store = { get: (k: string) => { try { return +(localStorage.getItem(k) ?? 0) } catch { return 0 } }, set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)) } catch {} } }
 const Q = Math.PI / 2, near = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))), THROW = 1300
@@ -15,7 +15,7 @@ type Gone = { side: number; x: number; z: number; vx: number; vz: number; how: '
 
 export class CrokinoleView implements Sport {
   crok: Crokinole; private g = new T.Group(); private discs: T.InstancedMesh; private o = new T.Object3D(); private n = 0; private dark = new Blobs(64); private hand: Hand; private gone = new Map<number, Gone>(); private left = new Set<number>(); private cols: T.Color[]; private line = new T.Group(); private ghost: T.Mesh; private arrow: T.Mesh; private aimed: T.Mesh; private bar = new Gauge('flick'); private dog: Dog
-  private ang = 0; private cam = { r: 2.6, h: 2.9, o: 0, y: TOP, f: 44 }; private shotKind = ''; private turnT = -1e9; private flickT = -1e9; private doneT = -1e9; private quiet = 0; private endT = 0; private told = 0; private hit = 0; private last: { how: string; p: Player } | null = null; private tally = 0; private lastTap = 0; private topped = 0
+  private ang = 0; private cam = { r: 2.6, h: 2.9, o: 0, y: TOP, f: 44 }; private shotKind = ''; private turnT = -1e9; private flickT = -1e9; private doneT = -1e9; private quiet = 0; private endT = 0; private hit = 0; private last: { how: string; p: Player } | null = null; private tally = 0; private lastTap = 0; private topped = 0
   constructor(private x: Ctx, t: number) {
     const S = x.stage; S.yard.use('crokinole'); S.split(1); S.scene.add(this.g); const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .38 }); this.discs = new T.InstancedMesh(discShape(), mat, 64); this.discs.frustumCulled = false; this.discs.receiveShadow = true; this.discs.setColorAt(0, new T.Color()); this.discs.count = 0; this.g.add(this.discs, this.dark.mesh)
     this.crok = new Crokinole(x.people.map(p => ({ id: p.id, name: p.name })), x.quick ? 1 : 3, x.quick, e => this.on(e), t); this.hand = new Hand(S.scene); this.dog = new Dog(S.scene); this.cols = this.crok.sides.map((_, i) => new T.Color(this.color(i)))
@@ -43,11 +43,13 @@ export class CrokinoleView implements Sport {
     if (G.phase === 'aim' || G.phase === 'walk') { const foe = G.board.discs.some(d => d.on && d.side !== p.side); return { ...base, mode: 'flick', big: 'Flick it', sub: foe ? 'Slide to aim at any of theirs, then flick up.' : 'Slide to aim at the middle, then flick up.', ...(G.marks > 1 ? { choices: [{ k: 'next', label: 'Next target', sub: `${G.marks} to pick from` }] } : {}), buzz: 35, key: `f${G.round}-${p.left}-${p.id}` } }
     return { ...base, mode: 'tap', big: 'Watch it go', sub: '', key: 's' }
   }
+  todo(): Todo[] { const G = this.crok; return !G.who.bot && (G.phase === 'aim' || G.phase === 'walk') ? [{ id: G.who.id, k: 'flick', text: 'Slide to aim, then flick up the screen' }] : [] }
+  progress() { const G = this.crok, n = G.players.reduce((a, p) => a + p.left, 0); return `${G.rounds > 1 ? `Round ${G.round + 1} of ${G.rounds}, ` : ''}${n} disc${n === 1 ? '' : 's'} to go` }
 
   private on(e: CrokEvent) {
     const x = this.x, S = x.stage, t = performance.now(), G = () => this.crok
     if (e.type === 'round') { this.gone.clear(); this.left.clear(); this.last = null; queueMicrotask(() => { if (G().rounds > 1) x.say(`Round ${e.n + 1}`, e.n === G().rounds - 1 ? 'Last one' : `${G().each} discs each`, 1500) }) }
-    if (e.type === 'turn') { this.turnT = t; this.quiet = 0; for (const [k, g] of this.gone) if (g.how !== 'out' || t - g.t > 9000) this.gone.delete(k); if (!e.p.bot && G().players.filter(p => !p.bot).length > 1) x.say(e.p.name, e.p.left === 1 ? 'Last disc' : `${e.p.left} discs left`, 1100); else if (!e.p.bot && !this.told++) x.say('', 'Slide to aim, then flick up the screen', 2400) }
+    if (e.type === 'turn') { this.turnT = t; this.quiet = 0; for (const [k, g] of this.gone) if (g.how !== 'out' || t - g.t > 9000) this.gone.delete(k); if (!e.p.bot && G().players.filter(p => !p.bot).length > 1) x.say(e.p.name, e.p.left === 1 ? 'Last disc' : `${e.p.left} discs left`, 1100); }
     if (e.type === 'flick') { this.flickT = t; this.hit = 0; sfx.flick(e.power); x.reply(e.p.id, { hit: true, snd: 'flick', power: e.power, buzz: Math.round(18 + e.power * 45) }); const n = G().want; x.log({ flick: { id: e.p.id, p: +e.power.toFixed(2), want: n && +n.p.toFixed(2), place: +G().place.toFixed(2), aim: +G().aim.toFixed(3) } }) }
     if (e.type === 'bump') {
       const b = e.b, p = at(b.x, b.z, .03), k = clamp(b.v / 90, 0, 1), d = G().board.discs.find(q => q.id === b.id)!
@@ -67,7 +69,7 @@ export class CrokinoleView implements Sport {
 
   tick(t: number, dt: number) {
     const x = this.x, S = x.stage, G = this.crok, dirAng = (p: Player) => p.seat * Q; G.tick(t); const p = G.who, lining = G.phase === 'walk' || G.phase === 'aim' || G.phase === 'flick', away = !p.bot && x.away(p.id)
-    if (G.phase === 'aim' && away) { this.quiet ||= t; if (t - this.quiet > 6000) G.auto(t) } else if (!away) this.quiet = 0 // walked off: the disc plays itself
+    if (G.phase === 'aim' && away) { this.quiet ||= t; if (t - this.quiet > (x.patience?.(p.id) ?? 6000)) G.auto(t) } else if (!away) this.quiet = 0 // walked off: the disc plays itself
     const live = G.phase === 'slide' ? G.shot : null, u = t - this.flickT, walk = G.phase === 'walk' ? ease(1 - (G.until - t) / 750) : 1, [sx, sz] = G.spot(), [hx, hz] = G.heading(), party = G.phase === 'show' && this.last?.how === 'twenty' && t > this.doneT + 620, watch: P3 = live?.on ? at(live.x, live.z) : lining ? at(sx, sz) : at(0, 0)
     // ---- every disc: on the board, in the ditch, waiting on the shelf
     this.n = 0; for (const d of G.board.discs) if (d.on) this.put(d.x, d.z, 0, d.side); else if (!this.left.has(d.id)) this.leave(d.id, { side: d.side, x: d.x, z: d.z, vx: 0, vz: 0, how: 'off', t })

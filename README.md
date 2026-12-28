@@ -19,7 +19,7 @@ npm ci
 
 ```sh
 npx playwright install chromium
-npm run build && npm test      # about four minutes
+npm run build && npm test      # about six minutes
 ```
 
 ## How it fits together

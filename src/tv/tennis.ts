@@ -3,7 +3,7 @@ import { Quaternion } from 'three'
 import { sfx } from '../sound'
 import { clamp, ease, type P3 } from './build'
 import { POSE, LOCALS, Person, lookOf, bob, clap, clip, forehand, jump, pump, serving, tweak, type Face, type Pose } from './person'
-import { any, esc, type Ctx, type Cue, type Rank, type Sport } from './sport'
+import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo } from './sport'
 
 const ABOUT = new Quaternion(0, 1, 0, 0) // facing the other way
 const word = (e: number) => Math.abs(e) < 45 ? 'Perfect!' : Math.abs(e) < 110 ? e < 0 ? 'Bit early' : 'Bit late' : e < 0 ? 'Early' : 'Late'
@@ -32,6 +32,11 @@ export class TennisView implements Sport {
     if (G.phase === 'serve' && s.owner === id) return { quit: true, mode: 'swing', big: 'Your serve', sub: 'Press to toss it up, swing when it goes green', buzz: 35, key: 's' + k }
     return { quit: true, mode: 'swing', big: G.phase === 'serve' ? `${this.names.get(s)!.name} to serve` : 'Eyes up', sub: 'Swing when the ball goes green. Early goes left, late goes right.', key: 'r' + k }
   }
+  todo(): Todo[] {
+    const G = this.G, g = this.x.guides; if (G.phase !== 'serve' && G.phase !== 'rally' || G.pend) return []
+    return this.x.people.flatMap((p): Todo[] => { const b = G.bodies.find(b => b.owner === p.id); if (!b) return []; const v = this.two ? this.half(b.side) : undefined; return [G.phase === 'serve' && G.server.owner === p.id ? { id: p.id, k: 'serve', v, text: g ? 'Press your screen to toss it up, then swing on the green' : 'Press your screen to toss it up, then swing' } : { id: p.id, k: 'hit', v, soft: true, text: g ? 'Hold the screen and swing when the ball goes green' : 'Hold the screen and swing as the ball gets to you' }] })
+  }
+  progress() { const G = this.G; return `${G.toWin > 1 ? `Game ${G.games[1] + G.games[-1] + (this.over ? 0 : 1)} of at most 3, ` : ''}${G.label(1)}–${G.label(-1)}` }
   private team(s: Side) { return [...new Set(this.G.team(s).map(b => this.names.get(b)!.name))].join(' + ') }
   private human(s: Side) { return this.G.team(s).some(b => b.owner) }
   private on(e: TennisEvent) {

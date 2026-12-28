@@ -4,7 +4,7 @@ import { sfx } from '../sound'
 import { clamp, ease, lerp, sph, type P3 } from './build'
 import { LANE, lanesAt } from './yard'
 import { POSE, bob, clap, jump, pump, tenpin, type Face } from './person'
-import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Who } from './sport'
+import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo, type Who } from './sport'
 
 // The physics engine is big, so it loads behind the lobby rather than holding it up.
 let RAPIER: any, ready: Promise<void> | null = null; export const loadPhysics = () => ready ??= import('@dimforge/rapier3d-compat').then(async m => { RAPIER = m.default ?? m; await RAPIER.init({}) })
@@ -41,10 +41,11 @@ class Lane {
     if (B.phase === 'show' || B.phase === 'roll' || B.phase === 'throw') return { ...base, mode: 'swing', big: B.phase === 'show' ? 'Eyes up' : 'Watch it go', sub: '', key: 's' }
     return { ...base, mode: 'aim', big: B.second ? `${B.standingCount} left` : 'Slide to aim', sub: B.second ? 'Slide your thumb, then swing' : 'Then swing your arm through. Twist to curve it.', buzz: 35, key: `a${B.who.rolls.length}-${B.at}` }
   }
+  todo(): Todo[] { const B = this.B; return B.phase === 'walk' || B.phase === 'aim' ? [{ id: B.who.id, k: 'bowl', v: this.n > 1 ? this.v : undefined, text: 'Hold the screen, slide to aim, then swing your arm through' }] : [] }
 
   private on(e: BowlingEvent) {
     const x = this.x, S = x.stage, t = performance.now()
-    if (e.type === 'turn') { this.turnT = t; this.strikeT = this.spareT = this.hitT = -1e9; this.fresh = !e.second; this.quiet = 0; if (e.second) { sfx.thud() } else queueMicrotask(() => { if (this.B.bowlers.length > 1 || !e.frame || this.n > 1) this.say(this.B.bowlers.length > 1 ? e.b.name : this.n > 1 && e.frame ? '' : 'Frame 1', e.frame === this.frames - 1 ? 'Last frame' : this.B.bowlers.length > 1 || this.n > 1 && e.frame ? `Frame ${e.frame + 1}` : 'Slide to aim, then swing', 1500) }) }
+    if (e.type === 'turn') { this.turnT = t; this.strikeT = this.spareT = this.hitT = -1e9; this.fresh = !e.second; this.quiet = 0; if (e.second) { sfx.thud() } else queueMicrotask(() => { if (this.B.bowlers.length > 1 || !e.frame || this.n > 1) this.say(this.B.bowlers.length > 1 ? e.b.name : this.n > 1 && e.frame ? '' : 'Frame 1', e.frame === this.frames - 1 ? 'Last frame' : this.B.bowlers.length > 1 || this.n > 1 && e.frame ? `Frame ${e.frame + 1}` : '', 1300) }) }
     if (e.type === 'release') { sfx.thud(); sfx.roll(); x.reply(this.B.who.id, { hit: true, snd: 'thud', buzz: 45, say: e.hook > .35 ? 'Curving right' : e.hook < -.35 ? 'Curving left' : undefined }) }
     if (e.type === 'gutter') { sfx.thud(); x.tip('In the grass!', [this.ox + e.side * 1.6, 1.3, at(this.B.ball.p)[2]], '', this.v); x.reply(this.B.who.id, { hit: false, say: 'In the grass' }) }
     if (e.type === 'hit') { this.hitT = t; sfx.smash(clamp(e.speed / 7, 0, 1)); S.shake(.1, this.v); S.zoom(2, this.v); x.reply(this.B.who.id, { hit: true, snd: 'smash', buzz: 80 }) }
@@ -62,7 +63,7 @@ class Lane {
 
   tick(t: number, dt: number) {
     const B = this.B, x = this.x, S = x.stage; const was = this.idle; B.tick(t); if (this.idle && !was) this.idleT = t; const me = B.who
-    if (B.phase === 'aim' && x.away(me.id)) { if (!this.quiet) this.quiet = t; if (t - this.quiet > 6000) B.swing(me.id, -1, t) } else this.quiet = 0
+    if (B.phase === 'aim' && x.away(me.id)) { if (!this.quiet) this.quiet = t; if (t - this.quiet > (x.patience?.(me.id) ?? 6000)) B.swing(me.id, -1, t) } else this.quiet = 0
     // ---- pins drop in on strings, fallen ones get whisked away
     B.pins.forEach((p, i) => { const m = this.pins[i]; m.visible = p.up; if (!p.up) return; const k = clamp((t - this.turnT - i * 28) / 430, 0, 1), dy = B.phase === 'walk' || B.phase === 'aim' ? (this.fresh ? 3.2 : .8) * (1 - ease(k)) + Math.sin(k * Math.PI) * .06 : 0; m.position.set(...at(p.p)); m.position.y += dy; m.quaternion.set(p.q[0], p.q[1], p.q[2], p.q[3]) })
     // ---- the bowler
@@ -112,6 +113,8 @@ export class BowlingView implements Sport {
   confirm(id: string, n: number, _T: number, power: number, _r: number, twist: number) { this.of(id)?.confirm(id, n, power, twist) }
   aim(id: string, d: number, t: number) { this.of(id)?.aim(id, d, t) }
   cue(id: string): Cue { return this.of(id)!.cue(id, this.lanes.filter(l => !l.idle).map(l => l.B.who.name)) }
+  todo() { return this.lanes.flatMap(l => l.todo()) }
+  progress() { const f = this.lanes.map(l => l.B.frame); return `Frame ${(Math.min(...f.map(n => n < 0 ? this.frames - 1 : n))) + 1} of ${this.frames}` }
 
   tick(t: number, dt: number) {
     const x = this.x, S = x.stage, L = this.lanes; for (const l of L) l.tick(t, dt)
