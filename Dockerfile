@@ -22,5 +22,5 @@ COPY --from=page /src/dist /web
 ENV HOST=0.0.0.0 PORT=8944 WEB_ROOT=/web DATA_DIR=/data
 USER 10001:10001
 EXPOSE 8944
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --start-interval=1s CMD ["/relay", "health"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s CMD ["/relay", "health"]
 ENTRYPOINT ["/relay"]
