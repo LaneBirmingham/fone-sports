@@ -1,0 +1,13 @@
+# only what the build needs
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.js
+!index.html
+!src
+!go.mod
+!go.sum
+!server
+server/*_test.go
+**/.DS_Store

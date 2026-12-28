@@ -1,12 +1,22 @@
 """Fetch the swings recorded on the public link into recordings/public/ (only the home network can read them).
 
-usage: python3 dev/pull_rec.py [--list] [YYYY-MM-DD]      a date keeps only that day (the server's clock is UTC)"""
-import json, os, pathlib, re, sys, urllib.parse, urllib.request
+usage: python3 dev/pull_rec.py [--host] [--list] [YYYY-MM-DD]      a date keeps only that day (the server's clock is UTC)
+
+--host fetches from the game in its own container instead, into recordings/host/. It takes PUBLIC_URL and REC_KEY from .env or the environment."""
+import json, os, pathlib, re, sys, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-APP = (ROOT / "dev" / ".app_id.local").read_text().strip()
-OUT = ROOT / "recordings" / "public"
-cfg = json.load(open(os.path.expanduser("~/.claude.json")))["mcpServers"]["shartifacts"]
+HOST = "--host" in sys.argv
+OUT = ROOT / "recordings" / ("host" if HOST else "public")
+if HOST:
+    env = ROOT / ".env"
+    lines = env.read_text().splitlines() if env.exists() else []
+    cfg = {**{k.strip(): v.strip().strip("\"'") for k, _, v in (l.partition("=") for l in lines if "=" in l and not l.lstrip().startswith("#"))}, **os.environ}
+    if not cfg.get("PUBLIC_URL") or not cfg.get("REC_KEY"):
+        sys.exit("set PUBLIC_URL and REC_KEY, in .env or the environment")
+else:
+    APP = (ROOT / "dev" / ".app_id.local").read_text().strip()
+    cfg = json.load(open(os.path.expanduser("~/.claude.json")))["mcpServers"]["shartifacts"]
 sid, n = None, 0
 
 
@@ -24,8 +34,19 @@ def rpc(method, params, notify=False):
             return m
 
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):
+        return None  # the key goes to the address given and nowhere else
+
+
 def get(path):
     """The reply's text, straight from the game's own server."""
+    if HOST:
+        q = urllib.request.Request(cfg["PUBLIC_URL"].rstrip("/") + path, headers={"Authorization": "Bearer " + cfg["REC_KEY"], "User-Agent": "fonesports-recordings"})
+        try:
+            return urllib.request.build_opener(Stay).open(q, timeout=120).read().decode()
+        except urllib.error.HTTPError as e:
+            sys.exit("couldn't read %s: %d%s" % (path, e.code, " (is REC_KEY the one the server has?)" if e.code == 404 else ""))
     code = "async () => { const r = await shartifacts.manage_app(%s); return r.status === 200 ? '+' + r.body : '-' + r.status + ' ' + r.body }" % json.dumps({"id": APP, "op": "call", "method": "GET", "path": path})
     m = rpc("tools/call", {"name": "execute", "arguments": {"code": code}})
     t = "".join(c.get("text", "") for c in m.get("result", {}).get("content", []))
@@ -34,8 +55,9 @@ def get(path):
     return t[1:]
 
 
-rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "fonesports-recordings", "version": "1"}})
-rpc("notifications/initialized", {}, notify=True)
+if not HOST:
+    rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "fonesports-recordings", "version": "1"}})
+    rpc("notifications/initialized", {}, notify=True)
 day = next((a for a in sys.argv[1:] if re.fullmatch(r"\d{4}-\d\d-\d\d", a)), "")
 for f in sorted(json.loads(get("/api/rec")), key=lambda f: f["at"]):
     if not f["name"].startswith(day):

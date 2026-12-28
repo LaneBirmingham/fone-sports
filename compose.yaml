@@ -1,0 +1,42 @@
+# Fone Sports behind a proxy that ends HTTPS. Settings are in .env: copy .env.example. To update: copy the source, then docker compose up -d --build
+name: fonesports
+services:
+  fonesports:
+    image: fonesports:local
+    build:
+      context: .
+      args:
+        VITE_CAST_APP_ID: ${VITE_CAST_APP_ID:-}
+    ports:
+      - "${PORT:-8095}:8944"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?the address people open, such as https://sports.example.com/}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
+      RECORD: ${RECORD:-1}
+      REC_KEY: ${REC_KEY:-}
+      REC_MAX_MB: ${REC_MAX_MB:-600}
+      REC_MAX_DAYS: ${REC_MAX_DAYS:-90}
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - type: bind
+        source: ${DATA_PATH:?a folder for recordings that belongs to user 10001}
+        target: /data
+        bind:
+          create_host_path: false # Docker would make it root's, and then nothing can be written
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    stop_grace_period: 5s
+    labels:
+      wud.watch: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

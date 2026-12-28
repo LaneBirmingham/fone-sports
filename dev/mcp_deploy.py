@@ -60,7 +60,8 @@ def call(name, args):
 
 def collect():
     # Tests are left out on purpose: they aren't needed to build the server.
-    paths = ["shartifacts.json", "go.mod", "go.sum", "server/main.go"]
+    paths = ["shartifacts.json", "go.mod", "go.sum"]
+    paths += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "server").glob("*.go") if not p.name.endswith("_test.go"))
     paths += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "dist").rglob("*") if p.is_file() and p.name != ".DS_Store")
     if not any(p.startswith("dist/assets/") and p.endswith(".js") for p in paths):
         sys.exit("dist/ has no bundle: run npm run build first")

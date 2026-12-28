@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,14 +40,47 @@ type client struct {
 	remote string // address this client reached us from
 	local  string // address of ours that it reached
 	cancel context.CancelFunc
+	queued atomic.Int64 // bytes waiting in out
 }
 
+// What may wait for one client, and for all of them together: many messages are fine, and so are big ones, but not many big ones.
+const maxQueued, maxQueuedAll = 1 << 20, 64 << 20
+
+var queuedAll atomic.Int64
+
+func (c *client) queue(n int) int64 { queuedAll.Add(int64(n)); return c.queued.Add(int64(n)) }
+
 func (c *client) send(b []byte) {
+	if c.queue(len(b)) > maxQueued || queuedAll.Load() > maxQueuedAll {
+		c.queue(-len(b))
+		c.cancel()
+		return
+	}
 	select {
 	case c.out <- b:
 	default: // a stalled client must not hold up the others
+		c.queue(-len(b))
 		c.cancel()
 	}
+}
+
+// pace holds a client back that sends more than any game does. Its messages wait on its own side.
+type pace struct {
+	most, n int
+	from    time.Time
+}
+
+func (p *pace) wait() {
+	if p.most == 0 {
+		return
+	}
+	if d := time.Since(p.from); d >= time.Second {
+		p.from, p.n = time.Now(), 0
+	} else if p.n >= p.most {
+		time.Sleep(time.Second - d)
+		p.from, p.n = time.Now(), 0
+	}
+	p.n++
 }
 
 type room struct {
@@ -56,6 +91,32 @@ type room struct {
 type hub struct {
 	mu    sync.Mutex
 	rooms map[string]*room
+	paced bool
+}
+
+// bye tells everyone at once that this server is going, so that they look for the next one straight away.
+func (h *hub) bye() {
+	h.mu.Lock()
+	var all []*client
+	for _, r := range h.rooms {
+		if r.tv != nil {
+			all = append(all, r.tv)
+		}
+		for _, p := range r.phones {
+			all = append(all, p)
+		}
+	}
+	h.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, c := range all {
+		wg.Go(func() { c.ws.Close(websocket.StatusServiceRestart, "restarting") })
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
 }
 
 func (h *hub) get(code string) *room {
@@ -133,6 +194,13 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	p := pace{}
+	if h.paced {
+		p.most = 300
+		if isTV { // it answers every phone
+			p.most = 3000
+		}
+	}
 	c := &client{ws: ws, out: make(chan []byte, 512), remote: host(r.RemoteAddr), cancel: cancel}
 	if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
 		c.local = host(la.String())
@@ -140,7 +208,9 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Forwarded-Host") != "" { // behind a proxy both addresses are the proxy's, so no use to the other end
 		c.remote, c.local = "", ""
 	}
+	written := make(chan struct{})
 	go func() {
+		defer close(written)
 		t := time.NewTicker(pingEvery)
 		defer t.Stop()
 		defer cancel()
@@ -156,6 +226,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 			case <-ctx.Done():
 				return
 			case b := <-c.out:
+				c.queue(-len(b))
 				ok = within(func(wc context.Context) error { return ws.Write(wc, websocket.MessageText, b) })
 			case <-t.C:
 				ok = within(ws.Ping)
@@ -201,6 +272,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
+		p.wait()
 		var m map[string]json.RawMessage
 		if json.Unmarshal(b, &m) != nil {
 			continue
@@ -243,6 +315,11 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	h.prune(code)
 	h.mu.Unlock()
+	cancel()
+	<-written
+	for len(c.out) > 0 { // out of its room, so nothing more is coming
+		c.queue(-len(<-c.out))
+	}
 }
 
 // only returns the one room with a TV, so a phone opened without a code still gets in.
@@ -271,19 +348,27 @@ type recorder struct {
 	open   bool  // anyone with the link can write here, so keep it within bounds
 	each   int64 // most for one room in a day
 	all    int64 // most altogether; the oldest go first
+	keep   time.Duration
 	pruned time.Time
+	sum, n int64  // what is there, by the last count and since
+	alone  bool   // not on Shartifacts, so its header means nothing here
+	key    string // what lets someone read them then
 }
 
 const maxRecording = 64 << 20
 
 var recRe = regexp.MustCompile(`^[0-9-]{10}-[A-Z]{4}\.jsonl$`)
 
-const keepFor = 90 * 24 * time.Hour
+const keepFor, maxFiles = 90 * 24 * time.Hour, 5000
 
 // prune drops recordings that are too old, then the oldest until the rest fit.
 func (rc *recorder) prune() {
-	if time.Since(rc.pruned) < time.Minute {
+	if time.Since(rc.pruned) < time.Minute && rc.sum <= rc.all && rc.n <= maxFiles {
 		return
+	}
+	keep, most := rc.keep, rc.all
+	if keep == 0 {
+		keep = keepFor
 	}
 	rc.pruned = time.Now()
 	list, _ := os.ReadDir(rc.dir)
@@ -296,22 +381,34 @@ func (rc *recorder) prune() {
 		}
 	}
 	sort.Slice(fs, func(i, j int) bool { return fs[i].ModTime().Before(fs[j].ModTime()) })
+	n := int64(len(fs))
+	if sum > most || n > maxFiles {
+		most -= most / 20 // a little further, or a full folder would be counted again for every recording
+	}
 	for _, st := range fs {
-		if sum <= rc.all && time.Since(st.ModTime()) < keepFor {
+		if sum <= most && n <= maxFiles && time.Since(st.ModTime()) < keep {
 			break
 		}
 		if os.Remove(filepath.Join(rc.dir, st.Name())) == nil {
 			sum -= st.Size()
+			n--
 		}
 	}
+	rc.sum, rc.n = sum, n
 }
 
-// ours says a request came from the home network. Shartifacts sets the header itself, and visitors can't fake it.
-func ours(r *http.Request) bool { return r.Header.Get("X-Shartifacts-Access") == "lan" }
+// ours says who may read them. On Shartifacts that is the home network: it sets the header itself, and visitors can't fake it.
+// Anywhere else they could, so there it takes the key.
+func (rc *recorder) ours(r *http.Request) bool {
+	if rc.alone {
+		return holds(r, rc.key)
+	}
+	return r.Header.Get("X-Shartifacts-Access") == "lan"
+}
 
-// get lists the recordings, or sends one, to the home network only.
+// get lists the recordings, or sends one, to us only.
 func (rc *recorder) get(w http.ResponseWriter, r *http.Request) {
-	if !ours(r) {
+	if !rc.ours(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -329,7 +426,11 @@ func (rc *recorder) get(w http.ResponseWriter, r *http.Request) {
 		at, _ := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
 		f.Seek(max(at, 0), io.SeekStart)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		io.CopyN(w, f, 256<<10)
+		if rc.alone {
+			io.Copy(w, f)
+		} else {
+			io.CopyN(w, f, 256<<10)
+		}
 		return
 	}
 	out := []map[string]any{}
@@ -360,7 +461,9 @@ func (rc *recorder) post(w http.ResponseWriter, r *http.Request) {
 		rc.prune()
 	}
 	name := filepath.Join(rc.dir, time.Now().Format("2006-01-02")+"-"+code+".jsonl")
-	if st, err := os.Stat(name); err == nil && st.Size() > rc.each {
+	if st, err := os.Stat(name); err != nil {
+		rc.n++
+	} else if st.Size() > rc.each {
 		w.WriteHeader(204)
 		return
 	}
@@ -370,7 +473,8 @@ func (rc *recorder) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	f.Write(append(b, '\n'))
+	n, _ := f.Write(append(b, '\n'))
+	rc.sum += int64(n)
 	w.WriteHeader(204)
 }
 
@@ -392,7 +496,11 @@ func (h *hub) live(code string) bool {
 // routes: only a home test server lets a phone join without a code; on a public link that would mix strangers' games together.
 // rec is nil where nothing is kept. On a public link only a room with a game on can add to it, and only the home network can read it.
 func routes(rec *recorder, public string) http.Handler {
-	h := &hub{rooms: map[string]*room{}}
+	return (&hub{rooms: map[string]*room{}}).routes(rec, public, nil)
+}
+
+// page is what serves the page, if not the plain files of WEB_ROOT.
+func (h *hub) routes(rec *recorder, public string, page http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/ws", h.serve)
 	home := rec != nil && !rec.open
@@ -413,7 +521,9 @@ func routes(rec *recorder, public string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(enc(map[string]any{"url": public, "home": home, "rec": rec != nil}))
 	})
-	if dir := os.Getenv("WEB_ROOT"); dir != "" { // Shartifacts serves the page itself
+	if page != nil {
+		mux.Handle("/", page)
+	} else if dir := os.Getenv("WEB_ROOT"); dir != "" { // Shartifacts serves the page itself
 		fs := http.FileServer(http.Dir(dir))
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache")
@@ -424,18 +534,60 @@ func routes(rec *recorder, public string) http.Handler {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		if !healthy() {
+			os.Exit(1)
+		}
+		return
+	}
 	var rec *recorder
 	home := os.Getenv("HOME_TEST") == "1"
+	alone := !home && os.Getenv("WEB_ROOT") != ""                          // strangers reach it with nothing but a proxy in between
 	if home || os.Getenv("DATA_DIR") != "" && os.Getenv("RECORD") != "0" { // set RECORD=0 to keep nothing
 		rec = &recorder{dir: filepath.Join(env("DATA_DIR", "."), "recordings"), open: !home, each: maxRecording}
 		if !home {
 			rec.each, rec.all = 24<<20, 600<<20
 		}
-		if err := os.MkdirAll(rec.dir, 0o700); err != nil {
+		err := os.MkdirAll(rec.dir, 0o700)
+		if alone {
+			rec.alone, rec.key, rec.all, rec.keep = true, os.Getenv("REC_KEY"), number("REC_MAX_MB", 600)<<20, time.Duration(number("REC_MAX_DAYS", 90))*24*time.Hour
+			if rec.key != "" && len(rec.key) < 24 {
+				log.Fatal("REC_KEY is too short: use at least 24 characters")
+			}
+			err = writable(rec.dir)
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
 	}
-	srv := &http.Server{Handler: routes(rec, os.Getenv("PUBLIC_URL")), ReadHeaderTimeout: 10 * time.Second}
+	h, public := &hub{rooms: map[string]*room{}, paced: alone}, os.Getenv("PUBLIC_URL")
+	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second}
+	if alone {
+		if public != "" && !strings.HasSuffix(public, "/") {
+			public += "/"
+		}
+		trusted, err := ranges(os.Getenv("TRUSTED_PROXIES"))
+		if err != nil {
+			log.Fatal("TRUSTED_PROXIES: ", err)
+		}
+		web, err := page(os.Getenv("WEB_ROOT"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		g := &guard{trusted: trusted, all: map[netip.Prefix]*visitor{}}
+		srv.Handler, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout, srv.MaxHeaderBytes = g.wrap(h.routes(rec, public, web)), 30*time.Second, 5*time.Minute, 2*time.Minute, 16<<10
+		if rec != nil { // also when nobody plays
+			go func() {
+				for ; ; time.Sleep(time.Hour) {
+					rec.mu.Lock()
+					rec.prune()
+					rec.mu.Unlock()
+				}
+			}()
+		}
+	} else {
+		srv.Handler = h.routes(rec, public, nil)
+	}
 	cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")
 	if cert != "" {
 		srv.TLSConfig = &tls.Config{NextProtos: []string{"http/1.1"}} // WebSockets need HTTP/1.1
@@ -462,5 +614,10 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, os.Interrupt)
 	<-stop
-	srv.Close()
+	ctx, done := context.WithTimeout(context.Background(), 2*time.Second)
+	defer done()
+	shut := make(chan struct{})
+	go func() { srv.Shutdown(ctx); close(shut) }()
+	h.bye()
+	<-shut
 }

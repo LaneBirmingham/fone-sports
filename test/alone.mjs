@@ -1,0 +1,21 @@
+// The relay as it runs in its container, behind a stand-in for the proxy that ends HTTPS (Caddy): a restart in the middle of a game, then everything test/public.mjs checks.
+import assert from 'assert'; import fs from 'fs'; import http from 'http'; import net from 'net'; import { spawn } from 'child_process'; import { rig, sleep } from './rig.mjs'
+const shift = +(process.env.PORT_SHIFT ?? 0), port = 5831 + shift, front = 5832 + shift, base = `http://localhost:${front}/`, dir = 'test/out/alone', KEY = 'a key for this test only, 1234'
+fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir + '/data', { recursive: true })
+const start = () => spawn('bin/relay', { env: { PATH: process.env.PATH, HOST: '127.0.0.1', PORT: port, WEB_ROOT: 'dist', DATA_DIR: dir + '/data', PUBLIC_URL: base.slice(0, -1), TRUSTED_PROXIES: '127.0.0.0/8', REC_KEY: KEY }, stdio: ['ignore', 'inherit', 'inherit'] })
+// as Caddy does it: what a visitor says about where they come from is dropped, and the truth put in its place
+const heads = q => { const h = { ...q.headers }; for (const k of Object.keys(h)) if (k.startsWith('x-forwarded')) delete h[k]; return { ...h, 'x-forwarded-for': q.socket.remoteAddress.replace('::ffff:', ''), 'x-forwarded-proto': 'https', 'x-forwarded-host': q.headers.host } }
+const proxy = http.createServer((q, s) => { const u = http.request({ host: '127.0.0.1', port, method: q.method, path: q.url, headers: heads(q) }, r => { s.writeHead(r.statusCode, r.headers); r.pipe(s) }); u.on('error', () => { if (!s.headersSent) s.writeHead(502); s.end() }); q.pipe(u) })
+proxy.on('upgrade', (q, a, head) => { const b = net.connect(port, '127.0.0.1', () => { b.write(`GET ${q.url} HTTP/1.1\r\n${Object.entries(heads(q)).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`); b.write(head); b.pipe(a); a.pipe(b) }); for (const [x, y] of [[a, b], [b, a]]) { x.on('error', () => y.destroy()); x.on('close', () => y.destroy()) } })
+await new Promise(r => proxy.listen(front, r)); let srv = start(), R, bad = 0; process.on('exit', () => srv.kill())
+try {
+  for (let i = 0; i < 50 && !await fetch(base).then(r => r.ok, () => 0); i++) await sleep(100)
+  const home = await fetch(base), js = fs.readdirSync('dist/assets').find(f => /^tv-.*js$/.test(f)), a = await fetch(base + 'assets/' + js); assert.equal(home.headers.get('cache-control'), 'no-store'); assert.match(a.headers.get('cache-control'), /immutable/); assert.equal(a.headers.get('content-encoding'), 'gzip'); assert.match(home.headers.get('content-security-policy'), /gstatic/); console.log('ok headers')
+  R = await rig({ base, room: 'RSTR', out: dir + '/shots', noRTC: [0] }); const up = q => R.tv.waitForFunction(q, null, { timeout: 8000, polling: 20 }); await up(() => fs.phones.size === 1 && [...fs.phones.values()][0].ready)
+  await R.tv.keyboard.press('1'); await up(() => fs.mode === 'intro'); await sleep(700); await R.tv.keyboard.press('s'); await up(() => fs.mode === 'play')
+  let t = Date.now(); const gone = new Promise(r => srv.once('exit', r)); srv.kill('SIGTERM'); assert.equal(await gone, 0); const stop = Date.now() - t; await up(() => !fs.link.up); await R.tv.evaluate(() => { window.heard = 0; const l = fs.link.on, f = l.msg; l.msg = (...a) => { heard++; f(...a) } }); srv = start(); t = Date.now(); await up(() => fs.link.up); await up(() => heard > 3); const back = Date.now() - t
+  assert(stop < 1500 && back < 5000 && await R.tv.evaluate(() => fs.mode) === 'play', JSON.stringify({ stop, back })); console.log(`ok a restart: gone in ${stop} ms, both pages back ${back} ms after it starts, and the game goes on`)
+  const list = await (await fetch(base + 'api/rec', { headers: { authorization: 'Bearer ' + KEY } })).json(); assert(list.some(f => /RSTR/.test(f.name))); console.log('ok recordings can be read with the key')
+  const odd = R.errs.filter(e => !/WebSocket|502|Failed to load/.test(e)); assert(!odd.length, odd.join('\n')); await R.b.close(); R = null
+  bad = await new Promise(r => spawn('node', ['test/public.mjs', base], { stdio: 'inherit' }).on('exit', r))
+} catch (e) { bad = 1; console.log(e.message.slice(0, 600), R?.errs.slice(0, 5)); await R?.shot('fail').catch(() => {}) } finally { await R?.b.close(); srv.kill(); process.exit(bad ? 1 : 0) }

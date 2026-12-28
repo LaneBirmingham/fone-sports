@@ -27,6 +27,20 @@ echo VITE_CAST_APP_ID=XXXXXXXX > .env
 
 Without one there is no Cast button and nothing is loaded from Google. Some devices go back to their screen saver after ten minutes without a film: `?cast&awake` plays a tiny silent one.
 
+## Host it
+
+`compose.yaml` runs the page and the relay in one container, behind a proxy such as Caddy that ends HTTPS and passes WebSockets on.
+
+```sh
+cp .env.example .env     # then fill it in: address, port, data folder, app ID
+docker compose up -d --build
+```
+
+- The data folder has to exist and belong to user **10001**. It holds the recordings and is all the container can write to; the oldest go when they pass a size or an age.
+- Visitors are limited one by one, by the address the proxy gives in `X-Forwarded-For`. That counts only from `TRUSTED_PROXIES`, so let nothing but the proxy reach the port.
+- To update, copy the new source and run the last command again. Open pages find the new server by themselves.
+- `node test/public.mjs https://your.address/` plays a game there and compares its files with `dist/`, so build with the same app ID first. `python3 dev/pull_rec.py --host` fetches the recordings, if `REC_KEY` is set.
+
 ## Test it
 
 ```sh
