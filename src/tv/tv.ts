@@ -106,7 +106,7 @@ function forget(ph: string) { for (const w of people.filter(p => p.phone === ph)
 const mine = (ph: string) => people.filter(p => p.phone === ph), you = (p: Phone) => { const w = mine(p.id)[0]; if (w) link.send(p.id, { k: 'you', name: w.name, color: w.color, known: p.ready, fit: w.fit, taken: people.filter(q => q !== w).map(q => part(q.fit, 5)) }) }
 /** in a pocket or with its screen off: connected, but nothing comes from it. One lying on a table still says how it lies, 60 times a second */
 const asleep = (p: Phone) => p.on && p.ready && (p.hid > 0 && now() - p.hid > 1000 || now() - p.heard > 5000)
-const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || p.left || asleep(p) || !p.on && (p.hid > 0 || now() - p.goneAt > 4000) }
+const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || p.left || asleep(p) || !p.on && now() - (p.hid || p.goneAt) > 4000 /* a page being opened again hides first */ }
 /** the phones in this game, or watching its clips, not counting any that stepped out */
 const playing = () => [...phones.values()].filter(p => !p.left && (mode === 'intro' ? p.ready : cast.some(w => w.phone === p.id)))
 const active = () => people.filter(w => { const p = phones.get(w.phone); return p?.on && p.ready && !p.left })
