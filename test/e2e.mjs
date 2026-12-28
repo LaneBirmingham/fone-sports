@@ -17,12 +17,12 @@ try {
     // ---- the lobby works from the phone alone
     await phones[1].tap('#choices .len'); await until(tv, () => /10 frames/.test(document.querySelector('[data-g=bowling] span').textContent)); await phones[1].tap('#choices .bowling'); await until(tv, () => fs.mode === 'intro' && fs.game === 'bowling'); await sleep(950); await R.press(phones[0]); await sleep(500); assert.equal(await tv.evaluate(() => fs.mode), 'intro'); /* a stray thumb doesn't skip the clips */ await phones[0].tap('#choices .go'); await until(tv, () => fs.mode === 'play'); await phones[0].tap('#quit'); await phones[0].tap('#quit'); await until(tv, () => fs.mode === 'lobby'); res.menus = true
   } else {
-    await key({ cricket: '1', bowling: '2', tennis: '3', golf: '4', crokinole: '5' }[PART]); await sleep(300); await key('Enter'); await until(tv, () => fs.mode === 'play')
+    await key({ cricket: '1', bowling: '2', tennis: '3', golf: '4', crokinole: '5' }[PART]); await sleep(300); await key('s'); await until(tv, () => fs.mode === 'play')
     if (PART === 'cricket') {
       const seen = new Set(); await R.play(74000, { spread: 55, async seen(s) { seen.add(s.phase) } }); res.phases = [...seen]; res.fps = await fps(); const r = rec(); res.balls = r.filter(l => l.ball).map(l => l.ball.how); res.shots = r.filter(l => l.shot).map(l => l.shot.e); res.bowled = r.filter(l => l.ball?.bowl).length; assert(res.balls.length >= 6 && res.shots.length >= 3 && res.bowled === res.balls.length, 'not enough cricket'); assert(res.shots.every(e => Math.abs(e) < 170), 'swing timing is off')
     }
     if (PART === 'bowling') { // two people sharing one phone
-      await key('l'); await phones[0].tap('#choices .mate'); await until(tv, () => fs.people.length === 2); await key('2'); await sleep(300); await key('Enter'); await until(tv, () => fs.mode === 'play'); let pass = 0; await R.play(66000, { async seen(s) { if (s.phase === 'walk') { await sleep(150); pass += /turn/.test(await phones[0].textContent('#big')) } } }); res.passes = pass; res.fps = await fps()
+      await key('l'); await phones[0].tap('#choices .mate'); await until(tv, () => fs.people.length === 2); await key('2'); await sleep(300); await key('s'); await until(tv, () => fs.mode === 'play'); let pass = 0; await R.play(66000, { async seen(s) { if (s.phase === 'walk') { await sleep(150); pass += /turn/.test(await phones[0].textContent('#big')) } } }); res.passes = pass; res.fps = await fps()
       res.throws = rec().filter(l => l.bowled).map(l => l.bowled.pins); assert(res.throws.length >= 6 && res.throws.some(n => n > 4) && pass >= 2, 'not enough bowling')
     }
     if (PART === 'golf') { // a whole short round, start to finish, by phone
@@ -39,11 +39,11 @@ try {
       await R.play(70000); for (let k = 0; k < 60 && await tv.evaluate(() => fs.mode) === 'play'; k++) await sleep(100); assert.equal(await tv.evaluate(() => fs.mode), 'end', 'the round finished'); res.fps = await fps(); const r = rec(), f = r.filter(l => l.flick?.id && l.flick.want); res.shots = f.length; res.how = r.filter(l => l.flicked).map(l => l.flicked.how); assert(f.length >= 6 && res.how.length === 12, 'six discs each')
     }
     if (PART === 'tennis') {
-      await R.play(24000, { spread: 55 }); res.direct = await tv.evaluate(() => fs.view.G.best); assert(res.direct >= 3, 'rally too short'); res.fps = await fps(); if (await tv.evaluate(() => fs.mode) !== 'play') { await key('3'); await sleep(300); await key('Enter'); await until(tv, () => fs.mode === 'play') }
+      await R.play(24000, { spread: 55 }); res.direct = await tv.evaluate(() => fs.view.G.best); assert(res.direct >= 3, 'rally too short'); res.fps = await fps(); if (await tv.evaluate(() => fs.mode) !== 'play') { await key('3'); await sleep(300); await key('s'); await until(tv, () => fs.mode === 'play') }
       // ---- cut the direct link: play carries on through the relay
       await phones[0].evaluate(() => window.RTCPeerConnection = undefined); await tv.evaluate(() => { for (const id of fs.phones.keys()) fs.link.cut(id) }); await sleep(300); assert(!(await tv.evaluate(() => [...fs.phones.keys()].some(id => fs.link.direct(id))))); const n = rec().filter(l => l.hit).length; await R.play(14000, { spread: 55 }); res.relayHits = rec().filter(l => l.hit).length - n; assert(res.relayHits >= 2, 'relay play failed')
       // ---- a phone that drops out is covered by a bot, not a freeze
-      if (await tv.evaluate(() => fs.mode) !== 'play') { await key('3'); await sleep(300); await key('Enter'); await until(tv, () => fs.mode === 'play') } await phones[1].context().close(); await until(tv, () => fs.view.lent.size === 1 && fs.view.G.bodies.filter(b => b.owner).length < 4, null, 9000); res.dropout = true
+      if (await tv.evaluate(() => fs.mode) !== 'play') { await key('3'); await sleep(300); await key('s'); await until(tv, () => fs.mode === 'play') } await phones[1].context().close(); await until(tv, () => fs.view.lent.size === 1 && fs.view.G.bodies.filter(b => b.owner).length < 4, null, 9000); res.dropout = true
     }
     await R.shot('last')
   }

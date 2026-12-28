@@ -43,7 +43,7 @@ class Lane {
   }
 
   private on(e: BowlingEvent) {
-    const x = this.x, S = x.stage, t = performance.now()
+    const x = this.x, S = x.stage, t = x.now()
     if (e.type === 'turn') { this.turnT = t; this.strikeT = this.spareT = this.hitT = -1e9; this.fresh = !e.second; this.quiet = 0; if (e.second) { sfx.thud() } else queueMicrotask(() => { if (this.B.bowlers.length > 1 || !e.frame || this.n > 1) this.say(this.B.bowlers.length > 1 ? e.b.name : this.n > 1 && e.frame ? '' : 'Frame 1', e.frame === this.frames - 1 ? 'Last frame' : this.B.bowlers.length > 1 || this.n > 1 && e.frame ? `Frame ${e.frame + 1}` : 'Slide to aim, then swing', 1500) }) }
     if (e.type === 'release') { sfx.thud(); sfx.roll(); x.reply(this.B.who.id, { hit: true, snd: 'thud', buzz: 45, say: e.hook > .35 ? 'Curving right' : e.hook < -.35 ? 'Curving left' : undefined }) }
     if (e.type === 'gutter') { sfx.thud(); x.tip('In the grass!', [this.ox + e.side * 1.6, 1.3, at(this.B.ball.p)[2]], '', this.v); x.reply(this.B.who.id, { hit: false, say: 'In the grass' }) }

@@ -12,6 +12,7 @@ export type Meter = { at: number; lead: number; from: number; to: number; word: 
 /** what a golfer's phone is doing right now: degrees taken back, deg/s, and whether a thumb is down */
 export type Feel = { back: number; /** how far back this swing got */ far: number; speed: number; held: boolean }
 export type Ctx = {
+  /** the clock ticks run on, which the clips slow down */ now(): number
   stage: Stage; timing: Timing; people: Who[]; quick: boolean; versus: boolean
   body(id: string): Person; local(i: number): Person
   /** the phone in this player's hand, if we've heard from it lately */

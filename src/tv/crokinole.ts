@@ -45,7 +45,7 @@ export class CrokinoleView implements Sport {
   }
 
   private on(e: CrokEvent) {
-    const x = this.x, S = x.stage, t = performance.now(), G = () => this.crok
+    const x = this.x, S = x.stage, t = x.now(), G = () => this.crok
     if (e.type === 'round') { this.gone.clear(); this.left.clear(); this.last = null; queueMicrotask(() => { if (G().rounds > 1) x.say(`Round ${e.n + 1}`, e.n === G().rounds - 1 ? 'Last one' : `${G().each} discs each`, 1500) }) }
     if (e.type === 'turn') { this.turnT = t; this.quiet = 0; for (const [k, g] of this.gone) if (g.how !== 'out' || t - g.t > 9000) this.gone.delete(k); if (!e.p.bot && G().players.filter(p => !p.bot).length > 1) x.say(e.p.name, e.p.left === 1 ? 'Last disc' : `${e.p.left} discs left`, 1100); else if (!e.p.bot && !this.told++) x.say('', 'Slide to aim, then flick up the screen', 2400) }
     if (e.type === 'flick') { this.flickT = t; this.hit = 0; sfx.flick(e.power); x.reply(e.p.id, { hit: true, snd: 'flick', power: e.power, buzz: Math.round(18 + e.power * 45) }); const n = G().want; x.log({ flick: { id: e.p.id, p: +e.power.toFixed(2), want: n && +n.p.toFixed(2), place: +G().place.toFixed(2), aim: +G().aim.toFixed(3) } }) }

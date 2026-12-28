@@ -1,7 +1,7 @@
 // Does anyone at the crokinole board go through it, or through themselves? node test/clip.mjs [1 2 3 4 5] [--all] [--shots] [--perf]
 // The real view plays real games on a made-up clock, so every frame of every move is measured, corner by corner, in a few seconds.
 import fs_ from 'fs'; import { rig, sleep } from './rig.mjs'; const ALL = process.argv.includes('--all'), SHOTS = process.argv.includes('--shots'), SET = process.argv.slice(2).filter(a => /^\d$/.test(a)).map(Number), out = 'test/out/clip' + (process.env.OUT ?? '')
-const R = await rig({ port: +(process.env.PORT ?? 9101), out, phones: 1, w: 1280, h: 720 }), { tv } = R; await sleep(500); await tv.keyboard.press('5'); await sleep(700); await tv.keyboard.press('Enter'); await tv.waitForFunction(() => fs.view?.crok, null, { timeout: 15000 })
+const R = await rig({ port: +(process.env.PORT ?? 9101), out, phones: 1, w: 1280, h: 720 }), { tv } = R; await sleep(500); await tv.keyboard.press('5'); await sleep(700); await tv.keyboard.press('s'); await tv.waitForFunction(() => fs.view?.crok, null, { timeout: 15000 })
 await tv.evaluate(() => {
   const K = .058, TOP = .64, CZ = -1.5, SEAT = 1.48, Q = Math.PI / 2, old = fs.view, x0 = old.x, View = old.constructor, P0 = fs.bodies.values().next().value, Person = P0.constructor, S = fs.stage, V3 = P0.g.position.constructor, v = new V3(), w = new V3(), hyp = Math.hypot
   requestAnimationFrame = () => 0; let T = 60000, seed = 7; performance.now = () => T; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647
