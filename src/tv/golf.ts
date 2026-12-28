@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { TAP } from '../detect'
 import { Golf, HOLES, QUICK, CLUBS, BALL, under, signed, strength, reach, type Club, type GolfEvent, type Golfer, type Bump } from '../sports/golf-rules'
 import { sfx } from '../sound'
 import { V, clamp, lerp, sph, type P3 } from './build'
@@ -116,7 +117,7 @@ class Round {
     const from = G.from, m: P3 = [lerp(from[0], b[0], .8), 0, lerp(from[2], b[2], .8)]; this.shot(off(m, a, -3.6, .7, 2.2 + b[1] * .35), [b[0], b[1] * .85 + .2, b[2]], 42, 260)
   }
   /** how hard would turn out all right from here, with a bit of slack */
-  private get zone() { const G = this.G; if (!this.x.guides || G.phase !== 'aim' && G.phase !== 'walk') return null; const n = G.need; return { p: n.p, lo: Math.min(n.lo, n.p - .035), hi: Math.max(n.hi, n.p + .035) } }
+  private get zone() { const G = this.G; if (!this.x.guides || G.phase !== 'aim' && G.phase !== 'walk') return null; const n = G.need, lo = Math.max(strength(G.who.club, TAP), Math.min(n.lo, n.p - .035)) /* never less than counts as a swing */, p = Math.max(n.p, lo); return { p, lo, hi: Math.max(n.hi, p + .035) } }
   /** a ring on the grass where it would finish, that moves out as the club goes back */
   private landing(t: number) {
     const G = this.G, z = this.zone, pract = t - this.practT < 1200, k = pract ? this.practP : this.top, m = this.mark; m.visible = !!z && G.phase === 'aim' && k > .025; if (!m.visible) return

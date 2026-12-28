@@ -26,12 +26,12 @@ class Socket {
 }
 
 export class PhoneLink {
-  private s: Socket; private pc?: RTCPeerConnection; private dc?: RTCDataChannel; private early: any[] = []; private retry = 0
+  private s: Socket; private pc?: RTCPeerConnection; private dc?: RTCDataChannel; private early: any[] = []; private retry = 0; private fails = 0
   tv = false; up = false; rtt = 0
   /** TV clock minus this phone's clock, ms */
   offset = 0
   private pings: { rtt: number; off: number }[] = []
-  constructor(room: string, id: string, private onMsg: (m: Msg) => void, private onState: () => void) {
+  constructor(room: string, id: string, private onMsg: (m: Msg) => void, /** met: a big screen has just turned up, and needs telling who this is */ private onState: (met?: boolean) => void) {
     this.s = new Socket(`room=${room}&id=${id}`, m => this.recv(m), up => { this.up = up; if (!up) this.tv = false; onState() })
     setInterval(() => { if (this.tv && !document.hidden) this.fast({ k: 'ping', t: now() }) }, 500)
   }
@@ -44,7 +44,7 @@ export class PhoneLink {
   close() { this.s.close(); this.pc?.close() }
 
   private recv(m: Msg) {
-    if (m.sys === 'tv') { this.tv = m.on; if (m.on) this.connect(); else this.drop(); this.onState(); return }
+    if (m.sys === 'tv') { this.tv = m.on; this.pings = []; this.fails = 0; if (m.on) this.connect(); else this.drop(); this.onState(m.on); return }
     if (m.sdp) { this.answer(m.sdp, m.gen); return }
     if (m.ice) { if (m.gen === this.gen) this.early ? this.early.push(m.ice) : this.pc?.addIceCandidate(m.ice).catch(() => {}); return }
     if (m.k === 'pong') {
@@ -56,17 +56,17 @@ export class PhoneLink {
     this.onMsg(m)
   }
   private gen = 0
-  private drop() { clearTimeout(this.retry); this.pc?.close(); this.pc = this.dc = undefined; this.pings = [] }
+  private drop() { clearTimeout(this.retry); this.pc?.close(); this.pc = this.dc = undefined }
   private async connect() {
     this.drop()
     if (!window.RTCPeerConnection) return
     const gen = ++this.gen, pc = this.pc = new RTCPeerConnection(ICE), dc = this.dc = pc.createDataChannel('i', { ordered: false, maxRetransmits: 0 })
     this.early = []
     pc.onicecandidate = e => { if (e.candidate) this.s.send({ ice: e.candidate.toJSON(), gen }) }
-    dc.onopen = () => { this.pings = []; this.onState() }
+    dc.onopen = () => { this.pings = []; this.fails = 0; this.onState() }
     dc.onmessage = e => this.recv(JSON.parse(e.data))
-    // Try again after a drop, but quietly: play carries on through the relay meanwhile.
-    const again = () => { if (gen !== this.gen) return; this.onState(); clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.tv && gen === this.gen) this.connect() }, 6000) as any }
+    // Try again after a drop, but quietly: play carries on through the relay meanwhile. Some networks never let a direct link through, so ask less and less often.
+    const again = () => { if (gen !== this.gen) return; this.onState(); clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.tv && gen === this.gen) { this.fails++; this.connect() } }, Math.min(60000, 6000 * 2 ** this.fails)) as any }
     dc.onclose = again
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') again() }
     await pc.setLocalDescription()

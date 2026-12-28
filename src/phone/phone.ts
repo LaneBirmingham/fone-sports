@@ -1,8 +1,7 @@
 import { PhoneLink, now, type Msg } from '../link'
 import { ClubSwing, Detector, Path, type Quat, type SwingEvent, type Vec } from '../detect'
 import { sfx, unlock } from '../sound'
-import { TURN } from '../sports/crokinole-rules'
-import { Flick, Lean } from '../flick'
+import { Flick } from '../flick'
 import { ROWS, ok, part, portrait, swap } from '../fit'
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch {} } }
@@ -32,7 +31,7 @@ export async function start(code: string | null) {
     code = await fetch('api/room').then(r => r.json()).then(r => r.room, () => '')
     if (!code) await new Promise(r => setTimeout(r, 1500))
   }
-  link = new PhoneLink(room, pid, recv, () => { if (link?.tv) hello(); paint() })
+  link = new PhoneLink(room, pid, recv, met => { if (met) hello(); paint() })
   stage = 'tap'; paint()
   setInterval(flush, 1000); setInterval(paint, 1000)
 }
@@ -55,7 +54,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 
 /* ---------- the pad: grip, tap and slide ---------- */
 function grips() {
-  const pad = $('pad'), held = new Map<number, number>(), fl = new Map<number, Flick>(), lean = new Lean()
+  const pad = $('pad'), held = new Map<number, number>(), fl = new Map<number, Flick>()
   // Android cancels a touch when a palm lands, and people let go as they swing, so a lost touch counts for a little longer.
   const set = () => { const g = held.size > 0; if (g !== gripped) { gripped = g; buf.push([Math.round(now()), 'grip', g ? 1 : 0]); root.classList.toggle('held', g); if (stage === 'practice') paint() } gripAt = now() }
   pad.addEventListener('pointerdown', e => {
@@ -69,7 +68,7 @@ function grips() {
     const dx = (e.clientX - x) / Math.min(innerWidth, 480); if (Math.abs(dx) < .004) return
     held.set(e.pointerId, e.clientX); link?.fast({ k: 'aim', d: +dx.toFixed(4) })
   })
-  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { const q = e as PointerEvent, f = fl.get(q.pointerId); fl.delete(q.pointerId); if (f && cue.mode === 'flick' && stage === 'play') { const s = f.end(q.timeStamp, q.clientX, q.clientY); if (s) { buf.push([Math.round(now()), 'flick', +s.v.toFixed(2), +s.p.toFixed(2), +s.lean.toFixed(2)]); link?.sure({ k: 'flick', n: ++swingN, p: +s.p.toFixed(3), u: +(s.undo - lean.take(s.lean) / TURN).toFixed(4) }) } else if (f.weak) say('Flick up, a bit quicker') } if (held.delete((e as PointerEvent).pointerId)) set() })
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { const q = e as PointerEvent, f = fl.get(q.pointerId); fl.delete(q.pointerId); if (f && cue.mode === 'flick' && stage === 'play') { const s = f.end(q.timeStamp, q.clientX, q.clientY); if (s) { buf.push([Math.round(now()), 'flick', +s.v.toFixed(2), +s.p.toFixed(2), +s.lean.toFixed(2)]); link?.sure({ k: 'flick', n: ++swingN, p: +s.p.toFixed(3), u: +s.undo.toFixed(4) }) } else if (f.weak) say('Flick a bit quicker') } if (held.delete((e as PointerEvent).pointerId)) set() })
   addEventListener('contextmenu', e => e.preventDefault())
 }
 const holding = () => gripped || now() - gripAt < 900
@@ -88,9 +87,9 @@ function motion(e: DeviceMotionEvent) {
   const a = c?.x != null ? Math.hypot(c.x, c.y ?? 0, c.z ?? 0) : i?.x != null ? Math.abs(Math.hypot(i.x, i.y ?? 0, i.z ?? 0) - 9.81) : 99
   lastMotion = now()
   buf.push([Math.round(t), ...g.map(v => Math.round(v)), +a.toFixed(1), ...quat.map(v => +v.toFixed(2))])
-  const golf = stage === 'play' && cue.mode === 'golf', hit = golf ? club.push(t, g, gripped || now() - gripAt < 300, cue.min) : null
+  const golf = stage === 'play' && cue.mode === 'golf', hit = golf ? club.push(t, g, gripped, cue.min) : null
   if (link?.tv && !document.hidden) link.fast({ k: 'm', s: ++seq, T: Math.round(t + link.offset), q: quat.map(v => +v.toFixed(4)), ...(golf ? { b: Math.round(club.back), f: Math.round(club.far), w: Math.round(club.speed), h: gripped ? 1 : 0 } : {}) })
-  if (golf) { const z = cue.zone, on = !!z && club.far >= z[0] && club.far <= z[1] && club.phase !== 'thru' && club.phase !== 'done'; if (on !== spot) { spot = on; root.classList.toggle('spot', on); if (on) navigator.vibrate?.(18) } if (hit) send(hit, t); return } // a tick in the hand when it's back far enough
+  if (golf) { const z = cue.zone, on = !!z && club.far >= z[0] && club.far <= z[1] && club.phase !== 'thru' && club.phase !== 'done'; if (on !== spot) { spot = on; root.classList.toggle('spot', on); if (on) navigator.vibrate?.(18) } if (hit) send(hit, t); else if (club.note) say(club.note === 'let go' ? 'Let go, so no shot' : 'No shot. Swing right through'); club.note = ''; return } // a tick in the hand when it's back far enough
   if (spot) { spot = false; root.classList.remove('spot') }
   if (stage !== 'play' && stage !== 'practice' || (cue.mode === 'menu' || cue.mode === 'flick') && stage === 'play') return
   const ev = det.push(t, g, a, holding())
