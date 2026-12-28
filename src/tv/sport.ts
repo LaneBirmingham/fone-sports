@@ -30,6 +30,7 @@ export interface Sport {
   actor(phone: string): string | null
   swing(id: string, T: number, n: number, t: number): void
   confirm(id: string, n: number, T: number, power: number, rise: number, twist: number): void
+  /** a movement too small to be a swing */ small?(id: string, T: number): void
   press?(id: string, T: number, t: number): void; aim?(id: string, d: number, t: number): void; pick?(id: string, c: string): void
   /** crokinole: along the line, and a finger flick, with the bit of aiming that was really the flick */ slide?(id: string, d: number): void; flick?(id: string, power: number, undo: number, t: number): void
   /** move on from a replay */ skip?(): void

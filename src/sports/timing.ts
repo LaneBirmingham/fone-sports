@@ -1,13 +1,19 @@
-// Slow screens make a person late by the same amount on every swing. Each player's own habit is learned across
-// every sport and taken off before judging, so nobody has to calibrate a TV.
+// Slow screens make a person late by the same amount on every swing, and some people are always early. Each player's own
+// habit is learned across every sport and taken off before judging, so nobody has to calibrate a TV.
+/** how far off somebody might be by habit, and how much they vary round it, ms */ const HABIT = Array.from({ length: 33 }, (_, i) => i * 20 - 300), SPREAD = [50, 80, 130, 210]
+const bell = (x: number, s: number) => Math.exp(-x * x / s / s / 2) / s, share = (a: number[]) => { const all = a.reduce((x, y) => x + y); return a.map(v => v / all) }
+const odds = (calm: number) => share(HABIT.flatMap(h => SPREAD.map((s, i) => (calm * bell(h, 35) + (1 - calm) * bell(h, 190)) * [.7, 1.3, 1.2, .8][i])))
+/** the odds of each habit and spread: most strangers are about in time, but whoever a phone is passed to could be anything */ const START = odds(.8), PASSED = odds(0)
 export class Timing {
-  private m = new Map<string, { errs: number[]; bias: number }>()
+  private m = new Map<string, { odds: number[]; bias: number }>()
   bias(id: string | null) { return id ? this.m.get(id)?.bias ?? 0 : 0 }
+  /** Every swing shifts the odds. One in five may be a wild one that says nothing, and now and then the phone goes to somebody else. */
   learn(id: string | null, raw: number) {
-    if (!id || Math.abs(raw) > 450) return
-    let r = this.m.get(id); if (!r) this.m.set(id, r = { errs: [], bias: 0 })
-    r.errs.push(raw); if (r.errs.length > 12) r.errs.shift(); if (r.errs.length < 3) return
-    const mid = [...r.errs].sort((a, b) => a - b)[r.errs.length >> 1]; r.bias += (Math.min(180, Math.max(-90, mid)) - r.bias) * .35
+    if (!id || Math.abs(raw) > 520) return
+    const n = SPREAD.length, o = share((this.m.get(id)?.odds ?? START).map((p, i) => (p * .96 + PASSED[i] * .04) * (.8 * bell(raw - HABIT[i / n | 0], SPREAD[i % n]) + .0005)))
+    // the habit is where the odds are about even, a touch to the late side, as the latest swings come too late to be heard
+    let k = 0, sum = 0, w = 0; while (sum + (w = o.slice(k * n, k * n + n).reduce((a, b) => a + b)) < .6 && k < HABIT.length - 1) { sum += w; k++ }
+    this.m.set(id, { odds: o, bias: HABIT[k] + 20 * ((.6 - sum) / w - .5) })
   }
 }
 export const lerp = (a: number, b: number, k: number) => a + (b - a) * k

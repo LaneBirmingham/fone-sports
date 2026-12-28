@@ -97,6 +97,7 @@ function motion(e: DeviceMotionEvent) {
   if (stage === 'play' && cue.mode === 'aim') if (ev) gentle.threw(t, g); else { // bowling: a soft one still goes, and one too soft is never just ignored
     const s = gentle.push(t, g, a, holding(), p => path.rise(p)); if (s === 'weak') { say('A bit harder'); link.slow({ k: 'pick', c: 'weak' }) } else if (s) { send({ type: 'swing', t: s.t - LEAD, w: s.peak }, t); send({ type: 'confirm', t, tPeak: s.t, peak: s.peak }, t) } if (s) return
   }
+  if (det.weak && stage === 'play' && cue.mode === 'swing') link.sure({ k: 'small', T: det.weak + link.offset })
   if (!ev) { if (!holding() && Math.hypot(...g) > det.on * 1.5 && a > 30 && now() - noteT > 1500 && cue.mode !== 'tap') { log('no', 'no thumb', 0, Math.round(Math.hypot(...g))); say('Hold the screen as you swing') } return }
   if (stage === 'practice') { if (ev.type === 'confirm' && ev.peak > 480) learned(); return }
   send(ev, t)

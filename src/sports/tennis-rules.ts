@@ -97,7 +97,7 @@ export class Tennis {
     const bias = this.timing.bias(id), c = this.contacts.filter(c => c.b.owner === id && !c.out && T - bias - c.t < LATE * c.w).sort((a, b) => Math.abs(T - bias - a.t) - Math.abs(T - bias - b.t))[0]
     const own = this.contacts.filter(c => c.b.owner === id), any = c ?? own.find(c => c.out && Math.abs(T - bias - c.t) < 150) ?? own.filter(c => !c.out).at(-1) ?? own.at(-1); if (!any) return
     if (any.out) { this.emit({ type: 'whiff', b: any.b, e: 0, n, out: true }); return } // nothing the swing could have done
-    const raw = T - any.t, e = raw - bias; if (!this.up(any.b) || Math.abs(raw) < 200) this.timing.learn(id, raw)
+    const raw = T - any.t, e = raw - bias; if (!this.up(any.b) || Math.abs(e) < 200) this.timing.learn(id, raw)
     if (!c || e < -EARLY * c.w) { this.emit({ type: 'whiff', b: any.b, e, n, out: false }); return }
     this.pend = { b: c.b, at: meet(T, t), e, power: .5, rise: 0, sure: false, n, p: c.p }; c.b.swingAt = Math.max(t, this.pend.at - 80)
   }
