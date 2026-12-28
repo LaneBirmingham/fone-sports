@@ -1,5 +1,5 @@
 // Tenpin on the garden path. Real pin physics in real metres, foul line at z = 0 and pins down the -z end; no rendering in here.
-import { Timing, lerp, clamp } from './timing.ts'
+import { Timing, lerp, clamp, curve } from './timing.ts'
 export type Bowler = { id: string; name: string; rolls: number[] }
 export type BowlingEvent =
   | { type: 'turn'; b: Bowler; frame: number; second: boolean } | { type: 'throw'; n: number } | { type: 'release'; kmh: number; hook: number } | { type: 'hit'; speed: number; x: number } | { type: 'clatter'; n: number }
@@ -10,8 +10,6 @@ export const LANE_M = { half: .53, head: -5.58, r: .108, back: -7.3 }
 const ROW: [number, number][] = [[0, 0], [-.1524, -.264], [.1524, -.264], [-.3048, -.528], [0, -.528], [.3048, -.528], [-.4572, -.792], [-.1524, -.792], [.1524, -.792], [.4572, -.792]]
 // Everything is drawn at 2.2 times life size, so it plays back slower for the pins to carry the right weight.
 const PACE = .67, STEP = 1 / 120, THROW = 270, BEND = 1.3
-/** Wrist turn in degrees to curve, -1 left to 1 right. The same turn always gives the same curve: nothing is learned and taken off, or a curve meant every time would fade away. The little everyone's wrist does anyway goes straight. */
-export const curve = (deg: number) => Math.sign(deg) * clamp((Math.abs(deg) - 15) / 35, 0, 1)
 
 export type Box = { marks: string[]; total: number | null; done: boolean }
 /** Tenpin scoring for a game of any length; the last frame gets its bonus balls. */
@@ -34,7 +32,7 @@ export function running(rolls: number[], frames: number) { let s = 0, i = 0; for
 export class Bowling {
   /** gate: with several lanes going at once, stop after each frame until resume() so nobody races ahead */ gate = false
   phase: 'walk' | 'aim' | 'throw' | 'roll' | 'show' | 'wait' | 'over' = 'walk'
-  at = 0; bowlers: Bowler[]; readonly frames: number; x = 0; second = false; power = .5; hook = 0; thrownAt = -1e9; releasedAt = -1e9; shownAt = -1e9; count = 0; hits = 0
+  at = 0; bowlers: Bowler[]; readonly frames: number; x = 0; second = false; power = .5; hook = 0; /** what the wrist did, degrees */ turned = 0; thrownAt = -1e9; releasedAt = -1e9; shownAt = -1e9; count = 0; hits = 0
   pins: { p: number[]; q: number[]; up: boolean; down: boolean; body: any }[] = []; ball = { p: [0, LANE_M.r, .3], q: [0, 0, 0, 1] }
   private w: any; private b: any; private R: any; private t0 = 0; private acc = 0; private sim = 0; private until = 0; private hist: { t: number; x: number }[] = []; private n = 0; private gut = 0; private hitAt = 0; private fell = 0; private standing = ROW.map(() => true)
   private emit: (e: BowlingEvent) => void; private rnd: () => number
@@ -60,13 +58,14 @@ export class Bowling {
 
   /** d is how far the thumb slid, as a fraction of the phone's width */
   aim(id: string, d: number, t: number) { if (id !== this.who.id || this.phase !== 'aim' && this.phase !== 'walk') return; this.x = clamp(this.x + d * .62, -.42, .42); this.hist.push({ t, x: this.x }); if (this.hist.length > 60) this.hist.shift() }
-  swing(id: string, n: number, t: number) {
+  /** late: ms since the arm was at full speed, which a gentle throw only tells afterwards. The bowler makes most of it up; a hard one on a slow network isn't touched. */
+  swing(id: string, n: number, t: number, late = 0) {
     if (id !== this.who.id || this.phase !== 'aim') return
     const h = this.hist.filter(h => h.t < t - 180).at(-1); if (h) this.x = h.x; else if (this.hist.length) this.x = this.hist[0].x // the thumb drags as the arm goes, so aim is where it was just before
-    this.n = n; this.power = .5; this.hook = 0; this.phase = 'throw'; this.thrownAt = t; this.emit({ type: 'throw', n })
+    this.n = n; this.power = .5; this.hook = this.turned = 0; this.phase = 'throw'; this.thrownAt = t - clamp(late - 50, 0, 170); this.emit({ type: 'throw', n })
   }
   confirm(id: string, n: number, power: number, twist: number) {
-    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && this.phase !== 'roll') return; this.power = power; this.hook = curve(twist)
+    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && this.phase !== 'roll') return; this.power = power; this.turned = twist; this.hook = curve(twist)
   }
   /** how far a curve takes it sideways by the pins */
   private drift(v: number) { const T = (-LANE_M.head - .3) / v - .45; return this.hook * BEND * (T * T / 2 + .45 * T / 2 + .034) }

@@ -144,7 +144,7 @@ const steps = (g: HowGame, sides: number): Step[] => g === 'cricket' ? [
     { who: sides > 2 ? 'Everyone who isn’t batting catches' : 'The bowler catches too', title: 'Catch', clips: [grab('Ball in the air? Tap the screen when the circle goes green.')] }] : []]
   : g === 'bowling' ? [
     { who: 'Your turn', title: 'Aim and bowl', clips: [roll('Hold the screen and slide your thumb to line up.', 'Keep holding and swing your arm through.', .06, 0)] },
-    { who: 'Showing off', title: 'Curve it', clips: [roll('Start out to one side.', 'Twist your wrist as you swing and the ball bends that way.', .24, -60)] }]
+    { who: 'Showing off', title: 'Curve it', clips: [roll('Start out to one side.', 'Turn your wrist right over as you swing and the ball bends that way.', .24, -75)] }]
   : g === 'golf' ? [
     { who: 'Your turn', title: 'Chip it', clips: [club('Hold the screen and slide your thumb to aim.', 'Point the phone at the ground. Swing back until the ring is on the bucket, then through.', { aim: true })] },
     { who: 'Not sure how hard?', title: 'Have a practice', clips: [club('Let go of the screen and swing as much as you like. The ball stays put.', '', { real: false })] },

@@ -1,6 +1,6 @@
 // Backyard golf: nine short holes into sunken buckets. Real metres, real gravity, one ball at a time; no rendering in here.
 import { YARD, WASHING } from './yard-size.ts'
-import { clamp, type P3 } from './timing.ts'
+import { clamp, curve, type P3 } from './timing.ts'
 
 export type Club = 'iron' | 'wedge' | 'putter'
 /** loft in radians; v is ball speed off a full swing; from and full are how far back the club goes for nothing and for everything, in degrees; min is the slowest swing that counts, deg/s */
@@ -119,7 +119,7 @@ export const under = (s: number, par: number) => s === 1 ? 'Hole in one!' : ({ [
 export class Golf {
   /** with several balls going at once: wait after each hole until resume() */ gate = false
   phase: 'tour' | 'walk' | 'aim' | 'hit' | 'roll' | 'show' | 'card' | 'wait' | 'over' = 'tour'
-  players: Golfer[]; who: Golfer; n = 0; course!: Course; ball: Flight | null = null; shownAt = -1e9; hitAt = -1e9; until = 0; how: 'in' | 'rest' | 'splash' | 'gone' | 'pick' = 'rest'; power = 0; from: P3 = [0, 0, 0]; bend = 0; heard = false
+  players: Golfer[]; who: Golfer; n = 0; course!: Course; ball: Flight | null = null; shownAt = -1e9; hitAt = -1e9; until = 0; how: 'in' | 'rest' | 'splash' | 'gone' | 'pick' = 'rest'; power = 0; from: P3 = [0, 0, 0]; bend = 0; /** what the wrist did, degrees */ turned = 0; heard = false
   private swingN = -1; private t0 = 0; private cache = { k: '', v: null as Need | null }; readonly holes: number[]; private emit: (e: GolfEvent) => void; private rnd: () => number; private off: number; private tour: number
   /** off: how far to the side of the tee, so people can stand next to each other */
   constructor(people: { id: string; name: string }[], holes: number[], emit: (e: GolfEvent) => void, t: number, rnd = Math.random, off = 0, tour = 3000) { this.holes = holes; this.emit = emit; this.rnd = rnd; this.off = off; this.tour = tour; this.players = people.map(p => ({ id: p.id, name: p.name, p: [0, 0, 0], strokes: 0, card: holes.map(() => null), done: false, aim: 0, club: 'wedge' })); this.who = this.players[0]; this.start(t) }
@@ -140,10 +140,10 @@ export class Golf {
   turn(id: string, d: number) { if (id !== this.who.id || this.phase !== 'aim' && this.phase !== 'walk') return; const f = this.face(this.who.p); let a = this.who.aim + d * CLUBS[this.who.club].turn - f; a = Math.atan2(Math.sin(a), Math.cos(a)); this.who.aim = f + clamp(a, -1.5, 1.5) }
   club(id: string, c?: Club) { if (id !== this.who.id || this.phase !== 'aim' && this.phase !== 'walk') return; const L = ['wedge', 'iron', 'putter'] as Club[]; this.who.club = c ?? L[(L.indexOf(this.who.club) + 1) % 3]; this.emit({ type: 'club', club: this.who.club }) }
   /** the phone is about to come back through the ball, at T */
-  swing(id: string, n: number, T: number, t: number) { if (id !== this.who.id || this.phase !== 'aim') return; this.swingN = n; this.phase = 'hit'; this.heard = false; this.power = .5; this.bend = 0; this.hitAt = Math.max(t + 60, Math.min(T, t + 160)); this.from = [...this.who.p] }
+  swing(id: string, n: number, T: number, t: number) { if (id !== this.who.id || this.phase !== 'aim') return; this.swingN = n; this.phase = 'hit'; this.heard = false; this.power = .5; this.bend = this.turned = 0; this.hitAt = Math.max(t + 60, Math.min(T, t + 160)); this.from = [...this.who.p] }
   confirm(id: string, n: number, deg: number, twist: number) {
     if (id !== this.who.id || n !== this.swingN || this.phase !== 'hit') return; const c = this.who.club; this.power = strength(c, deg); this.heard = true
-    this.bend = c === 'putter' ? 0 : Math.sign(twist) * clamp((Math.abs(twist) - 22) / 40, 0, 1) // the same wrist turn bends it the same every time; a small one is only how you swing
+    this.turned = twist; this.bend = c === 'putter' ? 0 : curve(twist)
   }
   private strike(t: number) {
     const g = this.who, r = () => this.rnd() + this.rnd() + this.rnd() - 1.5, over = Math.max(0, this.power - 1.02), putt = g.club === 'putter'; g.strokes++; this.phase = 'roll'; this.t0 = t

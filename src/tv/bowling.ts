@@ -33,7 +33,7 @@ class Lane {
   actor(phone: string) { const mine = this.people.filter(p => p.phone === phone); return (mine.find(p => p.id === this.B.who.id) ?? this.soonest(mine.map(p => p.id)))?.id ?? null }
   private soonest(ids: string[]) { const P = this.people, a = this.B.at; for (let i = 1; i <= P.length; i++) { const p = P[(a + i) % P.length]; if (ids.includes(p.id)) return p } return null }
   has(id: string) { return this.people.some(p => p.id === id) }
-  swing(id: string, n: number, t: number) { this.B.swing(id, n, t) }
+  swing(id: string, n: number, t: number, late: number) { this.B.swing(id, n, t, late) }
   confirm(id: string, n: number, power: number, twist: number) { this.B.confirm(id, n, power, twist); this.x.log({ bowl: { id, n, power: +power.toFixed(2), twist, hook: +this.B.hook.toFixed(2) } }) }
   aim(id: string, d: number, t: number) { this.B.aim(id, d, t) }
   /** a throw too soft to count: say so, and the phone takes the next one like it */
@@ -42,7 +42,7 @@ class Lane {
     const B = this.B, base = { quit: true }; if (this.idle) return { ...base, mode: 'tap', big: B.phase === 'over' ? `${running(B.bowlers[0].rolls, this.frames)} all up` : slow.length ? 'Nice one' : 'Next frame', sub: slow.length ? `Waiting for ${slow.join(' and ')}` : 'Here we go', key: 'w' }
     if (B.who.id !== id) { const next = this.people[(B.at + 1) % B.bowlers.length].id === id; return { ...base, mode: 'tap', big: next ? 'You’re next' : 'Have a breather', sub: `${B.who.name} is bowling`, key: 'w' } }
     if (B.phase === 'show' || B.phase === 'roll' || B.phase === 'throw') return { ...base, mode: 'swing', big: B.phase === 'show' ? 'Eyes up' : 'Watch it go', sub: '', key: 's' }
-    return { ...base, mode: 'aim', big: B.second ? `${B.standingCount} left` : 'Slide to aim', sub: B.second ? 'Slide your thumb, then swing' : 'Then swing your arm through. Twist to curve it.', buzz: 35, key: `a${B.who.rolls.length}-${B.at}` }
+    return { ...base, mode: 'aim', big: B.second ? `${B.standingCount} left` : 'Slide to aim', sub: B.second ? 'Slide your thumb, then swing' : 'Then swing your arm through. Turn your wrist right over to curve it.', buzz: 35, key: `a${B.who.rolls.length}-${B.at}` }
   }
 
   private on(e: BowlingEvent) {
@@ -79,7 +79,7 @@ class Lane {
     if (held) { const h = body.hand; this.ball.position.set(h.x - this.ox, h.y - (B.phase === 'throw' ? .1 * ease((u + 270) / 120) : 0) + (B.phase === 'throw' ? 0 : .06), h.z - .05); if (B.phase === 'aim' || B.phase === 'walk') this.ball.position.x = lerp(h.x - this.ox, B.x * K, .9) } else { this.ball.position.set(...at(B.ball.p)); this.ball.quaternion.set(B.ball.q[0], B.ball.q[1], B.ball.q[2], B.ball.q[3]) }
     this.line.visible = B.phase === 'aim'; this.line.position.x = B.x * K; this.line.children.forEach((d, i) => { const p = .55 + .45 * Math.sin(t / 150 - i * .8); d.scale.z = .75 + p * .35 })
     if (this.n > 1) this.people.filter(p => p.id !== me.id).forEach((p, i) => { const b = x.body(p.id), happy = this.happy; b.hold('none'); b.show(true); b.set({ x: this.ox + LANE.gap / 2 + .05, z: 1.2 - i * 1.3, yaw: happy ? -.5 : B.phase === 'roll' ? -2.6 : -.8, pose: happy ? jump(POSE.cheer, t + i * 140) : bob(i % 2 ? POSE.rest : POSE.hips, t + i * 500), dt, act: happy ? 'yay' : 'idle', snap: happy, face: happy ? 'grin' : B.phase === 'roll' ? 'ooh' : 'calm', look: B.phase === 'roll' ? b0 : null }) })
-    const [vx, vy, vw, vh] = S.views[this.v].rect; this.curl.set(B.phase === 'roll' || B.phase === 'show' && !this.happy ? B.hook : null, vx + vw * .03, 1 - vy - vh + vh * .06, x.people.find(p => p.id === me.id)!.color, this.n)
+    const [vx, vy, vw, vh] = S.views[this.v].rect; this.curl.set(B.phase === 'roll' || B.phase === 'show' && !this.happy ? B.hook : null, B.turned, vx + vw * .03, 1 - vy - vh + vh * .06, x.people.find(p => p.id === me.id)!.color, this.n)
     this.camera(t)
   }
   get happy() { return this.strikeT > 0 || this.spareT > 0 }
@@ -112,7 +112,7 @@ export class BowlingView implements Sport {
   get over() { return this.lanes.every(l => l.B.phase === 'over') }
   private of(id: string) { return this.lanes.find(l => l.has(id)) }
   actor(phone: string) { for (const l of this.lanes) { const a = l.actor(phone); if (a) return a } return null }
-  swing(id: string, _T: number, n: number, t: number) { this.of(id)?.swing(id, n, t) }
+  swing(id: string, T: number, n: number, t: number) { this.of(id)?.swing(id, n, t, t - T) }
   confirm(id: string, n: number, _T: number, power: number, _r: number, twist: number) { this.of(id)?.confirm(id, n, power, twist) }
   aim(id: string, d: number, t: number) { this.of(id)?.aim(id, d, t) }
   pick(id: string, c: string) { if (c === 'weak') this.of(id)?.weak(id) }

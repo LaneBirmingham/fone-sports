@@ -116,11 +116,11 @@ export class Crokinole {
   }
   /** how shaky she is */ static WOBBLE = { aim: .042, power: .115 }
   /** Nan likes a close one. This many points behind and she steadies her hand, a bit less so for the very last disc; ahead, she's looser and plays the first thing she sees. Anyone whose phone has gone quiet is just played for. */
-  static CLOSE = { behind: 15, by: 5, steady: .75, last: .5, ahead: -7, over: 9, loose: 2.3, kind: 20 }
+  static CLOSE = { behind: 15, by: 5, steady: .75, last: .5, ahead: -7, over: 9, loose: 4, heavy: .9, easy: .3, kind: 40 }
   /** -1 well behind, 1 well ahead */
   private get mood() { if (!this.who.bot) return 0; const C = Crokinole.CLOSE, me = this.who, s = this.sides.map((_, i) => this.score(i)), gap = s[me.side] - Math.max(...s.filter((_, i) => i !== me.side)), last = this.players.every(p => p.left === +(p === me)); return gap < C.ahead ? -clamp((-gap - C.behind) / C.by, 0, 1) * (last ? C.last : 1) : clamp((gap - C.ahead) / C.over, 0, 1) }
   private wobble() { return this.rnd() + this.rnd() + this.rnd() - 1.5 }
-  auto(t: number) { this.mull ??= this.think(); if (!this.plan) { const r = this.mull.next(); if (r.done) { const W = Crokinole.WOBBLE, s = r.value, k = this.mood, C = Crokinole.CLOSE, m = 1.4 * (1 + k * (k < 0 ? C.steady : C.loose)); this.plan = { place: s.place, aim: s.aim + this.wobble() * W.aim * m, power: clamp(s.power + this.wobble() * W.power * m, .1, 1) }; this.planT = t } return false } const k = clamp((t - this.planT) / 650, 0, 1), e = k * k * (3 - 2 * k), P = this.plan; this.place += (P.place - this.place) * e * .3; this.aim += (P.aim - this.aim) * e * .3; if (k < 1 || t < this.planT + 900) return false; this.place = P.place; this.aim = P.aim; this.flick(this.who.id, P.power, 0, t); return true }
+  auto(t: number) { this.mull ??= this.think(); if (!this.plan) { const r = this.mull.next(); if (r.done) { const W = Crokinole.WOBBLE, s = r.value, C = Crokinole.CLOSE, k = this.mood * (this.foes.length || this.mood < 0 ? 1 : C.easy), m = 1.4 * (1 + k * (k < 0 ? C.steady : C.loose)); this.plan = { place: s.place, aim: s.aim + this.wobble() * W.aim * m, power: clamp(s.power + this.wobble() * W.power * (k > 0 ? 1.4 * (1 + k * C.heavy) : m), .1, 1) }; this.planT = t } return false } const k = clamp((t - this.planT) / 650, 0, 1), e = k * k * (3 - 2 * k), P = this.plan; this.place += (P.place - this.place) * e * .3; this.aim += (P.aim - this.aim) * e * .3; if (k < 1 || t < this.planT + 900) return false; this.place = P.place; this.aim = P.aim; this.flick(this.who.id, P.power, 0, t); return true }
 
   // ---- shooting
   /** undo: how much of the last bit of aiming was really the flick starting */

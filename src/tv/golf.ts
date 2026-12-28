@@ -106,7 +106,7 @@ class Round {
     this.trail.age(dt)
     // ---- where it's pointed
     const L = this.line; L.visible = G.phase === 'aim' || G.phase === 'walk' && walk > .5 || G.phase === 'hit'; if (L.visible) { const d = Math.min(G.course.dist(g.p) - .35, 10.4); L.position.set(g.p[0], 0, g.p[2]); L.rotation.y = -a; L.children.forEach((c, i) => { if (i === 16) { c.position.set(0, .056, -Math.max(.75, d)); return } const z = .62 + i * .62; c.visible = z < d - .3; c.scale.z = .8 + .35 * Math.sin(t / 170 - i * .8) }) }
-    { const [bx, by, bw, bh] = x.stage.views[this.v].rect, on = !putt && (G.phase === 'roll' && u >= 1700 || G.phase === 'show' && !inn); this.curl.set(on ? G.bend : null, bx + bw * .03, 1 - by - bh + bh * .06, this.people.find(p => p.id === g.id)!.color, this.n) } // the strength bar's place, once that's gone
+    { const [bx, by, bw, bh] = x.stage.views[this.v].rect, on = !putt && (G.phase === 'roll' && u >= 1700 || G.phase === 'show' && !inn); this.curl.set(on ? G.bend : null, G.turned, bx + bw * .03, 1 - by - bh + bh * .06, this.people.find(p => p.id === g.id)!.color, this.n) } // the strength bar's place, once that's gone
     this.landing(t); this.meter(t); this.camera(t)
   }
   private look = { yaw: 0, on: false, shown: false }

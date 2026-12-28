@@ -1,5 +1,5 @@
 import { PhoneLink, now, type Msg } from '../link'
-import { ClubSwing, Detector, Gentle, Path, type Quat, type SwingEvent, type Vec } from '../detect'
+import { ClubSwing, Detector, Gentle, LEAD, Path, type Quat, type SwingEvent, type Vec } from '../detect'
 import { sfx, unlock } from '../sound'
 import { Flick } from '../flick'
 import { ROWS, ok, part, portrait, swap } from '../fit'
@@ -94,15 +94,15 @@ function motion(e: DeviceMotionEvent) {
   if (spot) { spot = false; root.classList.remove('spot') }
   if (stage !== 'play' && stage !== 'practice' || (cue.mode === 'menu' || cue.mode === 'flick') && stage === 'play') return
   const ev = det.push(t, g, a, holding())
-  if (ev) gentle.threw(t, g); else if (stage === 'play' && cue.mode === 'aim') { // bowling: a soft one still goes, and one too soft is never just ignored
-    const s = gentle.push(t, g, a, holding()); if (s === 'weak') { say('A bit harder'); link.slow({ k: 'pick', c: 'weak' }) } else if (s) { send({ type: 'swing', t, w: s.peak }, t); send({ type: 'confirm', t, tPeak: s.t, peak: s.peak }, t) } if (s) return
+  if (stage === 'play' && cue.mode === 'aim') if (ev) gentle.threw(t, g); else { // bowling: a soft one still goes, and one too soft is never just ignored
+    const s = gentle.push(t, g, a, holding(), p => path.rise(p)); if (s === 'weak') { say('A bit harder'); link.slow({ k: 'pick', c: 'weak' }) } else if (s) { send({ type: 'swing', t: s.t - LEAD, w: s.peak }, t); send({ type: 'confirm', t, tPeak: s.t, peak: s.peak }, t) } if (s) return
   }
   if (!ev) { if (!holding() && Math.hypot(...g) > det.on * 1.5 && a > 30 && now() - noteT > 1500 && cue.mode !== 'tap') { log('no', 'no thumb', 0, Math.round(Math.hypot(...g))); say('Hold the screen as you swing') } return }
   if (stage === 'practice') { if (ev.type === 'confirm' && ev.peak > 480) learned(); return }
   send(ev, t)
 }
 function send(ev: SwingEvent, t: number) {
-  if (ev.type === 'swing') { swingN++; buf.push([Math.round(t), 'swing', swingN, Math.round(ev.w)]); link.sure({ k: 'sw', n: swingN, T: t + link.offset }); if (cue.mode !== 'golf') sfx.whoosh(.5) }
+  if (ev.type === 'swing') { swingN++; buf.push([Math.round(t), 'swing', swingN, Math.round(ev.w)]); link.sure({ k: 'sw', n: swingN, T: ev.t + link.offset }); if (cue.mode !== 'golf') sfx.whoosh(.5) }
   else { const x = { rise: +path.rise(ev.tPeak).toFixed(2), twist: Math.round(path.twist(ev.tPeak)) }; buf.push([Math.round(t), 'peak', swingN, Math.round(ev.peak), x.rise, x.twist, Math.round(ev.back ?? 0)]); link.sure({ k: 'pk', n: swingN, T: ev.tPeak + link.offset, peak: Math.round(ev.peak), ref: Math.round(det.ref), ...(cue.mode === 'golf' ? { golf: Math.round(ev.back ?? 0) } : {}), ...x }) }
 }
 function learned() { stage = 'play'; navigator.vibrate?.([40, 50, 40]); sfx.join(); link.slow({ k: 'ready' }); hello(); paint() }
