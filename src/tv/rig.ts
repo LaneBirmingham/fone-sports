@@ -75,8 +75,8 @@ const clears = (v: T.Vector3, U: T.Vector3, A: T.Vector3, B: T.Vector3, r: numbe
   return t }
 function hanging(L: Look, S: string): Lock[] {
   const c = L.hair!, lid = L.hat || L.cap || L.bush, k = (d: P3, l: number, g: number, r: number, r2 = r, col = c): Lock => ({ d, l, g, r, r2, c: col })
-  if (L.tail) return [...lid ? [k([0, -.035, -.245], 0, 0, .04), k([0, -.25, -1], .03, 0, .05, .05, S), k([0, -.25, -1], .022, 0, .05, .05, S)] : [k([0, .125, -.235], 0, 0, .045), k([0, .3, -1], .035, 0, .056, .056, S), k([0, .3, -1], .028, 0, .056, .056, S)], k([0, 0, -1], .03, .1, .062, .055), k([0, -.2, -1], .06, .7, .09, .07), k([0, -.5, -.6], .08, 1, .088, .066), k([0, -1, -.2], .09, 1, .062, .05), k([0, -1, .1], .07, 1, .001)]
-  if (L.bun && lid) return [k([0, -.045, -.235], 0, 0, .05), k([0, -.2, -1], .03, 0, .062, .062, S), k([0, -.2, -1], .012, 0, .07), k([0, -.2, -1], .035, 0, .1), k([0, -.2, -1], .055, 0, .098), k([0, -.2, -1], .04, 0, .06), k([0, -.2, -1], .015, 0, .001)]
+  if (L.tail) return [...lid ? [k([0, -.075, -.235], 0, 0, .04), k([0, -.6, -1], .03, 0, .048, .048, S), k([0, -.6, -1], .022, 0, .048, .048, S)] : [k([0, .125, -.235], 0, 0, .045), k([0, .3, -1], .035, 0, .056, .056, S), k([0, .3, -1], .028, 0, .056, .056, S)], k([0, 0, -1], .03, .1, .062, .055), k([0, -.2, -1], .06, .7, .09, .07), k([0, -.5, -.6], .08, 1, .088, .066), k([0, -1, -.2], .09, 1, .062, .05), k([0, -1, .1], .07, 1, .001)]
+  if (L.bun && lid) return [k([0, -.1, -.215], 0, 0, .05), k([0, -.4, -1], .03, 0, .06, .06, S), k([0, -.4, -1], .012, 0, .068), k([0, -.4, -1], .032, 0, .092), k([0, -.4, -1], .05, 0, .09), k([0, -.4, -1], .035, 0, .055), k([0, -.4, -1], .012, 0, .001)]
   if (L.mullet) return [k([0, -.13, -.2], 0, 0, .19, .045), k([0, -1, -.25], .075, .3, .2, .05), k([0, -1, -.3], .075, .8, .185, .042), k([0, -1, -.4], .06, 1, .14, .03), k([0, -1, -.3], .035, 1, .05, .008)]
   return []
 }
@@ -135,7 +135,7 @@ export class Rig {
     this.T.forEach((r, i) => { const top = r.y >= 1; r.y === 2 ? q.copy(o.qn) : q.copy(o.qh).slerp(o.qc, r.y); ce.copy(r.y === 2 ? o.neck : o.hip); if (r.y < 2) ce.lerp(o.chest, r.y); if (r.y === .5) ce.addScaledVector(u.set(0, 0, 1).applyQuaternion(q), (this.belly - 1) * .16); ce.addScaledVector(u.set(0, 1, 0).applyQuaternion(q), r.o); X.set(1, 0, 0).applyQuaternion(q); Z.set(0, 0, -1).applyQuaternion(q); const br = top && r.y < 2 ? 1 + o.breath : 1; this.ring(i, 12, ce, X, Z, r.w * br, r.d * br)
       if (i < 4 || r.o > -.02 && r.y === 1 || r.y > 1) return // a lifted thigh takes the hem up with it, so it lies over the lap and never lets a leg through
       const U = Rig.p.set(0, 1, 0).applyQuaternion(o.qh), up = this.rise; if (i === 4) { const k = this.belly; for (let j = 0; j < 12; j++) { const th = (j + .5) / 6 * Math.PI; u.copy(o.hip).addScaledVector(X, Math.cos(th) * .238 * k).addScaledVector(Z, Math.sin(th) * .196 * k).addScaledVector(U, -.02); up[j] = 0; for (const l of o.legs) up[j] = Math.min(.34, Math.max(up[j], clears(u, U, l.a, l.j, .14))) } }
-      for (let j = 0; j < 12; j++) { const n = (i * 12 + j) * 3, t = Math.max(up[j], .6 * up[(j + 1) % 12], .6 * up[(j + 11) % 12]); if (!t) continue; u.fromArray(this.rp, n); const h = ce.copy(u).sub(o.hip).dot(U), least = t - .02 + (i > 7 ? .04 : i > 5 ? .025 : 0); if (h < least) u.addScaledVector(U, least - h).toArray(this.rp, n) } }); this.flush(this.T.length, 12)
+      for (let j = 0; j < 12; j++) { const n = (i * 12 + j) * 3, t = Math.max(up[j], .72 * up[(j + 1) % 12], .72 * up[(j + 11) % 12]); if (!t) continue; u.fromArray(this.rp, n); const h = ce.copy(u).sub(o.hip).dot(U), least = t - .02 + (i > 7 ? .04 : i > 5 ? .025 : 0); if (h < least) u.addScaledVector(U, least - h).toArray(this.rp, n) } }); this.flush(this.T.length, 12)
     for (const l of o.arms) this.limb(l.a, l.j, l.b, l.pole, this.arm); for (const l of o.legs) this.limb(l.a, l.j, l.b, l.pole, this.leg)
     this.stamp(this.hand[0], o.arms[0].b, o.arms[0].q); this.stamp(this.hand[1], o.arms[1].b, o.arms[1].q); for (const l of o.legs) this.stamp(this.shoe, l.foot, l.q); this.dangle(o)
     this.geo.attributes.position.needsUpdate = this.geo.attributes.normal.needsUpdate = true
@@ -143,9 +143,9 @@ export class Rig {
   /** A ponytail, a low bun or the back of a mullet: held by the head, pulled by the ground, and lying on the neck, back and shoulders rather than in them. */
   private dangle(o: Parameters<Rig['pose']>[0]) {
     const H = this.hang; if (!H.length) return; const h = this.head, p = Rig.u, at = Rig.p, t = Rig.Z, W = Rig.X, N = Rig.n, qi = Rig.q.copy(o.qc).invert(), out = Rig.o.set(0, -.3, -1).applyQuaternion(h.quaternion).applyQuaternion(qi).setY(0).normalize(), off = (v: T.Vector3, r: number) => {
-      for (const l of o.arms) keepOff(v, l.a, l.j, .108 + r)
+      for (let m = 0; m < 3; m++) { for (const l of o.arms) keepOff(v, l.a, l.j, .108 + r)
       v.sub(o.chest).applyQuaternion(qi); const y = v.y; if (y < .23 && y > -.4) { let i = 0; while (i < BACK.length - 2 && y > BACK[i + 1][0]) i++; const [y0, w0, d0] = BACK[i], [y1, w1, d1] = BACK[i + 1], k = clamp((y - y0) / (y1 - y0), 0, 1), w = lerp(w0, w1, k) + r, d = lerp(d0, d1, k) + r, C = (v.x / w) ** 2 + (v.z / d) ** 2 - 1
-        if (C < 0) { const A = (out.x / w) ** 2 + (out.z / d) ** 2, B = v.x * out.x / w / w + v.z * out.z / d / d; v.addScaledVector(out, (Math.sqrt(B * B - A * C) - B) / A) } } /* out on the side it hangs down */ v.applyQuaternion(o.qc).add(o.chest) }
+        if (C < 0) { const A = (out.x / w) ** 2 + (out.z / d) ** 2, B = v.x * out.x / w / w + v.z * out.z / d / d; v.addScaledVector(out, (Math.sqrt(B * B - A * C) - B) / A) } } /* out on the side it hangs down */ v.applyQuaternion(o.qc).add(o.chest) } }
     W.set(1, 0, 0).applyQuaternion(h.quaternion); H.forEach((r, i) => {
       if (!i) at.set(...r.d).applyQuaternion(h.quaternion).add(h.position); else { p.set(...r.d).applyQuaternion(h.quaternion); p.y -= r.g; p.normalize().multiplyScalar(r.l); c0.copy(at); at.add(p); off(at, r.r2 * .9); t.copy(at).sub(c0).normalize() }
       if (!i) t.set(...H[1].d).applyQuaternion(h.quaternion).normalize(); N.copy(W).cross(t).normalize(); nn.copy(N).cross(t).normalize(); this.ring(i, 8, at, nn, N, r.r, r.r2)
@@ -201,7 +201,7 @@ function headGeo(L: Look, S: string) {
     else shell('hair', [ring(0), ring(.3), ring(.55), ring(.8), ...tuck], .7)
     if (L.bun && !lid) { put('hair', sph(.12), c, .75, [0, .375, -.1]); put('tie', new T.TorusGeometry(.068, .024, 5, 9), S, .5, [0, .29, -.085], [1, 1, 1], [1.35, 0, 0]) }
   }
-  if (L.hat) turned('hat', () => [[.24, -.002, L.hat!], [.362, -.06, L.hat!], [.366, -.046, L.hat!], [.29, .012, L.hat!], [.286, .06, S], [.248, .188, L.hat!], [.215, .212, L.hat!], [0, .222, L.hat!]])
+  if (L.hat) turned('hat', () => [[.24, -.002, L.hat!], [.352, -.05, L.hat!], [.356, -.036, L.hat!], [.29, .012, L.hat!], [.286, .06, S], [.248, .188, L.hat!], [.215, .212, L.hat!], [0, .222, L.hat!]])
   if (L.cap) { const c = L.cap, y = '#f3b92f'; turned('hat', () => [[.24, 0, c], [.288, 0, c], [.292, .04, c], [.276, .115, c], [.22, .18, c], [.12, .222, c], [0, .234, c]], .75, 14)
     const prof = (az: number): [number, number, string][] => { const u = az / .95, w = .17 * Math.sqrt(Math.max(0, 1 - u ** 4)), r = .284 + w, d = -.3 * w - u * u * .03 * (w / .17); return [[.27, .0, y], [r, d, y], [r, d + .016, y], [.27, .03, y]] }; turned('hat', prof, .6, 8, -.95, .95)
     put('hat', sph(.032), y, .5, [0, LIFT + .236 * cL, -.236 * sL]); put('hat', new T.SphereGeometry(1, 8, 5), y, .5, [0, .235, .262], [.055, .045, .02], [-.45, 0, 0]) }
