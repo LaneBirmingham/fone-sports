@@ -1,0 +1,4 @@
+{
+  "frontend": { "root": "dist", "spa": true },
+  "backend": { "go": "./server" }
+}

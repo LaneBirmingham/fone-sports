@@ -1,0 +1,114 @@
+// The connection between a phone and the TV. A WebSocket through the relay opens first and always works;
+// a direct WebRTC channel takes over for input once it is up. Dropped motion is never resent.
+export type Msg = Record<string, any>
+export const now = () => performance.now()
+// Different networks can still connect directly if each side can learn its own public address. It's the only outside service used.
+const ICE: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
+const socketURL = (q: string) => { const u = new URL('api/ws?' + q, document.baseURI); u.protocol = u.protocol.replace('http', 'ws'); return u.href }
+
+class Socket {
+  ws?: WebSocket
+  private tries = 0; private timer = 0; closed = false
+  constructor(private query: string, private onMsg: (m: Msg) => void, private onState: (up: boolean) => void) {
+    this.open()
+    const wake = () => { if (!document.hidden && !this.closed && this.ws?.readyState !== 1) { this.tries = 0; this.retry(0) } }
+    document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', wake)
+  }
+  private open() {
+    const ws = this.ws = new WebSocket(socketURL(this.query))
+    ws.onopen = () => { if (ws === this.ws) { this.tries = 0; this.onState(true) } }
+    ws.onmessage = e => { if (ws === this.ws) this.onMsg(JSON.parse(e.data)) }
+    ws.onclose = () => { if (ws !== this.ws) return; this.onState(false); if (!this.closed) this.retry(Math.min(3000, 200 * 2 ** this.tries++)) }
+  }
+  private retry(ms: number) { clearTimeout(this.timer); this.timer = setTimeout(() => { const o = this.ws; this.ws = undefined; o?.close(); this.open() }, ms) as any }
+  send(m: Msg) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)) }
+  close() { this.closed = true; this.ws?.close() }
+}
+
+export class PhoneLink {
+  private s: Socket; private pc?: RTCPeerConnection; private dc?: RTCDataChannel; private early: any[] = []; private retry = 0
+  tv = false; up = false; rtt = 0
+  /** TV clock minus this phone's clock, ms */
+  offset = 0
+  private pings: { rtt: number; off: number }[] = []
+  constructor(room: string, id: string, private onMsg: (m: Msg) => void, private onState: () => void) {
+    this.s = new Socket(`room=${room}&id=${id}`, m => this.recv(m), up => { this.up = up; if (!up) this.tv = false; onState() })
+    setInterval(() => { if (this.tv && !document.hidden) this.fast({ k: 'ping', t: now() }) }, 500)
+  }
+  get direct() { return this.dc?.readyState === 'open' }
+  /** input: lowest delay, may be lost */
+  fast(m: Msg) { if (this.direct) this.dc!.send(JSON.stringify(m)); else this.s.send(m) }
+  /** must arrive: goes both ways, the TV drops the repeat */
+  sure(m: Msg) { if (this.direct) this.dc!.send(JSON.stringify(m)); this.s.send(m) }
+  slow(m: Msg) { this.s.send(m) }
+  close() { this.s.close(); this.pc?.close() }
+
+  private recv(m: Msg) {
+    if (m.sys === 'tv') { this.tv = m.on; if (m.on) this.connect(); else this.drop(); this.onState(); return }
+    if (m.sdp) { this.answer(m.sdp, m.gen); return }
+    if (m.ice) { if (m.gen === this.gen) this.early ? this.early.push(m.ice) : this.pc?.addIceCandidate(m.ice).catch(() => {}); return }
+    if (m.k === 'pong') {
+      const t = now(), rtt = t - m.t
+      this.pings.push({ rtt, off: m.T - (m.t + t) / 2 }); if (this.pings.length > 12) this.pings.shift()
+      const b = this.pings.reduce((a, c) => c.rtt < a.rtt ? c : a); this.offset = b.off; this.rtt = rtt
+      return
+    }
+    this.onMsg(m)
+  }
+  private gen = 0
+  private drop() { clearTimeout(this.retry); this.pc?.close(); this.pc = this.dc = undefined; this.pings = [] }
+  private async connect() {
+    this.drop()
+    if (!window.RTCPeerConnection) return
+    const gen = ++this.gen, pc = this.pc = new RTCPeerConnection(ICE), dc = this.dc = pc.createDataChannel('i', { ordered: false, maxRetransmits: 0 })
+    this.early = []
+    pc.onicecandidate = e => { if (e.candidate) this.s.send({ ice: e.candidate.toJSON(), gen }) }
+    dc.onopen = () => { this.pings = []; this.onState() }
+    dc.onmessage = e => this.recv(JSON.parse(e.data))
+    // Try again after a drop, but quietly: play carries on through the relay meanwhile.
+    const again = () => { if (gen !== this.gen) return; this.onState(); clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.tv && gen === this.gen) this.connect() }, 6000) as any }
+    dc.onclose = again
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') again() }
+    await pc.setLocalDescription()
+    this.s.send({ sdp: pc.localDescription!.toJSON(), gen })
+  }
+  private async answer(sdp: any, gen: number) {
+    if (gen !== this.gen || !this.pc) return
+    await this.pc.setRemoteDescription(sdp)
+    const q = this.early; this.early = undefined as any; q?.forEach(c => this.pc?.addIceCandidate(c).catch(() => {}))
+  }
+}
+
+type Peer = { pc?: RTCPeerConnection; dc?: RTCDataChannel; gen: number; early?: any[] }
+export class TvLink {
+  private s: Socket; private peers = new Map<string, Peer>()
+  up = false
+  constructor(room: string, private on: { msg: (id: string, m: Msg) => void; join: (id: string) => void; leave: (id: string) => void; state: () => void; replaced: () => void }) {
+    this.s = new Socket(`room=${room}&role=tv`, m => this.recv(m), up => { this.up = up; on.state() })
+  }
+  direct(id: string) { return this.peers.get(id)?.dc?.readyState === 'open' }
+  send(id: string, m: Msg) { const p = this.peers.get(id); if (p?.dc?.readyState === 'open') p.dc.send(JSON.stringify(m)); this.s.send({ ...m, to: id }) }
+  fast(id: string, m: Msg) { const p = this.peers.get(id); if (p?.dc?.readyState === 'open') p.dc.send(JSON.stringify(m)); else this.s.send({ ...m, to: id }) }
+  /** Closing one phone's direct link by hand, to try the relay path. */
+  cut(id: string) { this.peers.get(id)?.pc?.close() }
+
+  private recv(m: Msg) {
+    if (m.sys === 'replaced') { this.s.close(); this.on.replaced(); return }
+    const id = m.from as string
+    if (m.sys === 'join') { this.on.join(id); return }
+    if (m.sys === 'leave') { this.on.leave(id); return }
+    if (m.sdp) { this.offer(id, m); return }
+    if (m.ice) { const p = this.peers.get(id); if (p && p.gen === m.gen) p.early ? p.early.push(m.ice) : p.pc?.addIceCandidate(m.ice).catch(() => {}); return }
+    this.take(id, m)
+  }
+  private take(id: string, m: Msg) { if (m.k === 'ping') this.fast(id, { k: 'pong', t: m.t, T: now() }); else this.on.msg(id, m) }
+  private async offer(id: string, m: Msg) {
+    this.peers.get(id)?.pc?.close()
+    const pc = new RTCPeerConnection(ICE), p: Peer = { pc, gen: m.gen, early: [] }; this.peers.set(id, p)
+    pc.onicecandidate = e => { if (e.candidate) this.s.send({ to: id, ice: e.candidate.toJSON(), gen: m.gen }) }
+    pc.ondatachannel = e => { p.dc = e.channel; e.channel.onmessage = x => this.take(id, JSON.parse(x.data)); e.channel.onopen = e.channel.onclose = () => this.on.state(); this.on.state() }
+    await pc.setRemoteDescription(m.sdp); await pc.setLocalDescription()
+    this.s.send({ to: id, sdp: pc.localDescription!.toJSON(), gen: m.gen })
+    const q = p.early; p.early = undefined; q?.forEach(c => pc.addIceCandidate(c).catch(() => {}))
+  }
+}

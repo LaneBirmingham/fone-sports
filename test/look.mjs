@@ -1,0 +1,7 @@
+// Screenshots of a game being played: node test/look.mjs cricket|bowling|tennis|lobby [phones]
+import { rig, sleep } from './rig.mjs'; const [,, g = 'cricket', n = 1, ms = 40000] = process.argv, P = { lobby: 8961, cricket: 8962, bowling: 8963, tennis: 8964, golf: 8965, crokinole: 8966 }
+const R = await rig({ port: P[g], out: 'test/out/look-' + g, phones: +n }); await sleep(900); await R.shot('00-lobby'); await R.shot('p-lobby', R.phones[0])
+if (g !== 'lobby') { await R.tv.keyboard.press({ cricket: '1', bowling: '2', tennis: '3', golf: '4', crokinole: '5' }[g]); await sleep(900); await R.shot('01-intro'); await R.tv.keyboard.press('Enter'); await R.tv.waitForFunction(() => fs.mode === 'play'); let i = 2, got = {}
+  await R.play(+ms, { spread: 50, async seen(s) { const k = s.phase + (s.how ?? ''); if ((got[k] = (got[k] ?? 0) + 1) > 2) return; const w = s.how === 'twenty' ? 1250 : { flight: 550, play: 700, roll: 1300, dead: 500, show: 350, rally: 500, runup: 1300, tour: 700, slide: 260, walk: 380, count: 2100, deal: 900, hit: 60, card: 300 }[s.phase] ?? 350; await sleep(w); await R.shot(`${String(i++).padStart(2, '0')}-${s.phase}${(s.how ?? '').replace(/\W+/g, '_').slice(0, 18)}`); if (got[k] === 1 && ['aim', 'tour', 'flight', 'break', 'serve'].includes(s.phase)) await R.shot('p-' + s.phase, R.phones[0]) } })
+  await sleep(700); await R.shot('99-end'); await R.shot('p-end', R.phones[0]) }
+console.log(g, await R.tv.evaluate(() => fs.mode), R.errs.slice(0, 5)); await R.close(); process.exit(0)

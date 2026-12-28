@@ -1,0 +1,111 @@
+// Phone-side swing detector, tuned on recorded play: real swings peak at 1,150-1,500 deg/s whatever way the
+// phone is held, backswings and follow-throughs stay under 550. So speed decides, and direction only vetoes.
+export type Vec = [number, number, number]
+export type SwingEvent = { type: 'swing'; t: number; w: number } | { type: 'confirm'; t: number; tPeak: number; peak: number; /** golf: how far back it went, degrees */ back?: number }
+/** detection fires about this long before the arm is at full speed */
+export const LEAD = 85
+
+const len = (v: Vec) => Math.hypot(v[0], v[1], v[2])
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]
+
+export class Detector {
+  /** this player's usual top speed, deg/s */
+  ref = 1000
+  private peaks: number[] = []; private dir: Vec = [0, 0, 0]
+  private live = false; private peak = 0; private tFire = -1e9; private tPeak = 0; private at: Vec = [0, 0, 0]; private prev = 0
+  get on() { return Math.min(620, Math.max(400, this.ref * .45)) }
+
+  /** t ms, gyro deg/s, |acceleration without gravity| m/s². held: a thumb is on the screen */
+  push(t: number, g: Vec, a: number, held = true): SwingEvent | null {
+    const m = len(g), was = this.prev; this.prev = m
+    if (!this.live) {
+      // Without a thumb down nothing is consumed, so a stray wave can't swallow the real swing after it.
+      if (!held || m < this.on || m <= was || a < 14 || t - this.tFire < 380) return null
+      const along = (g[0] * this.dir[0] + g[1] * this.dir[1] + g[2] * this.dir[2]) / (m * (len(this.dir) || 1))
+      if (this.peaks.length > 0 && along < -.45 && m < this.ref * .7) return null // a big backswing
+      this.live = true; this.tFire = t; this.peak = m; this.tPeak = t; this.at = g
+      return { type: 'swing', t, w: m }
+    }
+    if (m > this.peak) { this.peak = m; this.tPeak = t; this.at = g }
+    else if (m < this.peak * .88 || t - this.tFire > 320) {
+      this.live = false; this.learn()
+      return { type: 'confirm', t, tPeak: this.tPeak, peak: this.peak }
+    }
+    return null
+  }
+  private learn() {
+    if (this.peak < 480) return
+    this.peaks.push(this.peak); if (this.peaks.length > 7) this.peaks.shift()
+    const top = Math.max(...this.peaks); this.ref = median(this.peaks.filter(p => p > top * .62)) // a backswing that slipped in early isn't a swing
+    for (let i = 0; i < 3; i++) this.dir[i] = this.dir[i] * .7 + this.at[i] / this.peak * .3
+  }
+}
+
+/* ---------- golf: gentle swings, so speed can't decide ---------- */
+/** A club goes back, then comes through. The ball is struck as the phone gets back to where it started, however slowly it's moving,
+ *  so a tap-in and a full swing are the same movement. Only the gyro is used, so any grip works. */
+export class ClubSwing {
+  /** degrees taken back from where it was resting, and how fast it's turning */
+  back = 0; speed = 0
+  /** how far back this swing went, which is how hard it hits. It stays put on the way down. */ get far() { return this.phase === 'down' || this.phase === 'thru' ? this.top : this.back }
+  private thumb = false; private low = 0
+  private v: Vec = [0, 0, 0]; private u: Vec = [0, 0, 0]; private top = 0; private last = 0; private still = 0; private stall = 0; private peak = 0; private tPeak = 0; private tFire = -1e9; private real = false
+  phase: 'set' | 'back' | 'down' | 'thru' | 'done' = 'set'
+  private zero() { this.v = [0, 0, 0]; this.top = this.back = this.still = this.stall = this.peak = 0; this.phase = 'set'; this.real = false }
+  /** min: the slowest swing that counts, deg/s. held: a thumb is down. Without one it's a practice swing, and nothing is returned. */
+  push(t: number, g: Vec, held: boolean, min = 60): SwingEvent | null {
+    const dt = Math.min(50, Math.max(0, t - this.last)) / 1000, m = len(g); if (held && !this.thumb && m < 90 && (this.phase === 'set' || this.phase === 'back')) this.zero(); this.thumb = held // the thumb goes down: this is where the swing starts from
+    this.last = t; this.speed = m; this.still = m < 13 ? this.still + dt : 0
+    for (let i = 0; i < 3; i++) this.v[i] += g[i] * dt
+    const ext = len(this.v), rate = g[0] * this.u[0] + g[1] * this.u[1] + g[2] * this.u[2]
+    if (this.phase === 'set') { // at rest: small shuffles don't add up to a backswing
+      this.back = ext; if (this.still > .2) this.zero(); if (ext > 9) { this.phase = 'back'; this.real = held; this.top = 0 } else return null
+    }
+    if (this.phase === 'back') {
+      if (ext > this.top) { this.top = ext; this.u = this.v.map(x => x / ext) as Vec } this.back = ext; if (m > this.peak) { this.peak = m; this.tPeak = t }
+      if (this.still > (held && ext > 25 ? 3 : .9)) { this.zero(); return null } // a new way of standing. Holding it at the top to judge it is fine for longer.
+      if (this.peak > 700 && m < this.peak * .8) { this.top = Math.min(118, this.peak / 9); return this.fire(t, held, min) } // straight through with no backswing: a whack is a whack
+      if (rate < -20 && ext < this.top * .96) { if (this.top < 11) { if (ext < 6) this.zero(); return null } this.phase = 'down'; this.peak = 0; this.stall = this.low = 0; this.real ||= held }
+      return null
+    }
+    if (this.phase === 'down') {
+      const s = this.back = Math.max(0, this.v[0] * this.u[0] + this.v[1] * this.u[1] + this.v[2] * this.u[2]); if (m > this.peak) { this.peak = m; this.tPeak = t }
+      this.low += dt; if (this.peak < min && this.low > .3) this.top = s // easing it back down, having gone too far
+      this.stall = -rate < 8 ? this.stall + dt : 0; if (this.stall > .15) { if (s > this.top * .3) { this.phase = 'back'; this.top = s; this.peak = 0 } else this.zero(); return null }
+      return s + rate * LEAD / 1000 <= this.top * .05 ? this.fire(t, held, min) : null
+    }
+    if (this.phase === 'thru') {
+      this.back = 0; if (m > this.peak) { this.peak = m; this.tPeak = t } if (m > this.peak * .85 && t - this.tFire < 150) return null
+      this.phase = 'done'; this.still = 0; return this.real ? { type: 'confirm', t, tPeak: this.tPeak, peak: this.peak, back: this.top } : null
+    }
+    this.back = 0; if (this.still > .22 || t - this.tFire > 1500) this.zero(); return null
+  }
+  private fire(t: number, held: boolean, min: number): SwingEvent | null { if (this.peak < min) { this.zero(); return null } this.real ||= held; this.phase = 'thru'; this.tFire = t; this.back = 0; return this.real ? { type: 'swing', t, w: this.peak } : null }
+}
+
+/** 0 to 1, where .5 is this player's usual swing. Real peaks only vary by about 10%, so spread them out. */
+export const power = (peak: number, ref: number) => Math.min(1, Math.max(0, .52 + (peak / ref - 1) * 2.1))
+
+/* ---------- what the phone did through the swing, from its orientation ---------- */
+export type Quat = [number, number, number, number]
+const rot = (q: Quat, v: Vec): Vec => { // rotate v by q
+  const [x, y, z, w] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0])
+  return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx]
+}
+export class Path {
+  private h: { t: number; q: Quat }[] = []
+  push(t: number, q: Quat) { this.h.push({ t, q }); if (this.h.length > 40) this.h.shift() }
+  private near(t: number) { return this.h.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).q }
+  /** -1 swinging straight down, 0 level, 1 straight up */
+  rise(t: number) {
+    if (this.h.length < 4) return 0
+    const a = rot(this.near(t - 45), [0, 1, 0]), b = rot(this.near(t + 30), [0, 1, 0]), d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    return d < .05 ? 0 : (b[2] - a[2]) / d
+  }
+  /** degrees the wrist rolled around the phone's long side during the swing */
+  twist(t: number) {
+    if (this.h.length < 4) return 0
+    const a = this.near(t - 150), b = this.near(t + 40), y = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2], w = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+    let d = 2 * Math.atan2(y, w) * 180 / Math.PI; if (d > 180) d -= 360; if (d < -180) d += 360; return d
+  }
+}

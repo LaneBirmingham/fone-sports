@@ -1,0 +1,153 @@
+import { PhoneLink, now, type Msg } from '../link'
+import { ClubSwing, Detector, Path, type Quat, type SwingEvent, type Vec } from '../detect'
+import { sfx, unlock } from '../sound'
+import { TURN } from '../sports/crokinole-rules'
+import { Flick, Lean } from '../flick'
+import { ROWS, ok, part, portrait, swap } from '../fit'
+
+const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch {} } }
+const pid = store.get('fs-id') ?? Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('') + 'a0'; store.set('fs-id', pid)
+
+type Stage = 'find' | 'scan' | 'tap' | 'nomotion' | 'practice' | 'play'
+/** What the big screen wants this phone to show. mode: swing a pad, tap to catch, or slide a thumb to aim, or golf, which is both, with gentle swings */
+type Cue = { big: string; sub?: string; mode?: 'swing' | 'tap' | 'aim' | 'menu' | 'golf' | 'flick'; min?: number; /** golf: far enough back, in degrees */ zone?: [number, number]; name?: string; color?: string; choices?: { k: string; label: string; sub?: string; on?: boolean }[]; quit?: boolean; buzz?: number | number[]; key?: string }
+let stage: Stage = 'find', link: PhoneLink, room = '', cue: Cue = { big: '' }, me = { name: '', color: '#e4572e' }
+const det = new Detector(), path = new Path(), club = new ClubSwing()
+let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = []
+
+const root = document.body, $ = (id: string) => document.getElementById(id)!
+const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
+
+export async function start(code: string | null) {
+  root.className = 'phone'
+  root.innerHTML = `<header><button id="name"></button><button id="quit">Leave game</button></header><main id="pad"><div id="big"></div><p id="sub"></p><button id="act"></button><div id="choices"></div><div id="rail"><i></i><span>Move your disc</span></div></main><section id="wear" hidden></section><footer id="foot"></footer>`
+  $('act').onclick = act; $('name').onclick = () => link?.slow({ k: 'shuffle' })
+  $('quit').onclick = () => { if (!leaving) { leaving = true; setTimeout(() => { leaving = false; paint() }, 2500) } else { leaving = false; link.slow({ k: 'pick', c: 'quit' }) } paint() }
+  $('choices').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('[data-c]'); if (b) { navigator.vibrate?.(15); if (b.dataset.c === 'look') { wearing = true; paint() } else link.slow({ k: 'pick', c: b.dataset.c }) } }
+  $('wear').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('[data-r]'); if (!b) return; navigator.vibrate?.(12); if (b.dataset.r === 'done') wearing = false; else { fit = swap(fit, +b.dataset.r!, +b.dataset.n!); store.set('fs-fit', fit); link.slow({ k: 'fit', f: fit }) } paint() }
+  grips(); paint()
+  home = await fetch('api/info').then(r => r.json()).then(r => { keep = !!r.rec; return !!r.home }, () => false)
+  if (!code && !home) { stage = 'scan'; paint(); return }
+  while (!(room = (code ?? '').toUpperCase())) {
+    code = await fetch('api/room').then(r => r.json()).then(r => r.room, () => '')
+    if (!code) await new Promise(r => setTimeout(r, 1500))
+  }
+  link = new PhoneLink(room, pid, recv, () => { if (link?.tv) hello(); paint() })
+  stage = 'tap'; paint()
+  setInterval(flush, 1000); setInterval(paint, 1000)
+}
+const hello = () => link.slow({ k: 'hello', ready: stage === 'play', ...(ok(store.get('fs-fit')) ? { fit: store.get('fs-fit') } : {}), w: innerWidth, h: innerHeight })
+
+/* ---------- one tap turns everything on ---------- */
+async function act() {
+  if (stage !== 'tap' && stage !== 'nomotion') return
+  unlock(); navigator.vibrate?.(20)
+  const DM = (window as any).DeviceMotionEvent, ask = DM?.requestPermission?.().catch(() => 'denied') // must be called inside the tap
+  root.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (screen.orientation as any).lock?.('portrait').catch(() => {}), () => {})
+  awake()
+  if (await ask === 'denied') { stage = 'nomotion'; paint(); return }
+  addEventListener('devicemotion', motion); addEventListener('deviceorientation', turn)
+  stage = known ? 'play' : 'practice'; if (known) hello(); paint()
+  setTimeout(() => { if (now() - lastMotion > 1500) { stage = 'nomotion'; paint() } }, 1800)
+}
+async function awake() { try { await (navigator as any).wakeLock?.request('screen') } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stage !== 'find' && stage !== 'tap') awake() })
+
+/* ---------- the pad: grip, tap and slide ---------- */
+function grips() {
+  const pad = $('pad'), held = new Map<number, number>(), fl = new Map<number, Flick>(), lean = new Lean()
+  // Android cancels a touch when a palm lands, and people let go as they swing, so a lost touch counts for a little longer.
+  const set = () => { const g = held.size > 0; if (g !== gripped) { gripped = g; buf.push([Math.round(now()), 'grip', g ? 1 : 0]); root.classList.toggle('held', g); if (stage === 'practice') paint() } gripAt = now() }
+  pad.addEventListener('pointerdown', e => {
+    if ((e.target as Element).closest('button')) return
+    held.set(e.pointerId, e.clientX); set(); fl.set(e.pointerId, new Flick(e.timeStamp, e.clientX, e.clientY, !!(e.target as Element).closest('#rail')))
+    if (stage === 'play') link?.sure({ k: 'grip', n: ++swingN, T: (Math.abs(e.timeStamp - now()) < 500 ? e.timeStamp : now()) + link.offset })
+  })
+  addEventListener('pointermove', e => {
+    const x = held.get(e.pointerId), f = fl.get(e.pointerId); if (f && cue.mode === 'flick') { for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) f.move(c.timeStamp, c.clientX, c.clientY); const d = f.aim(Math.min(innerWidth, 480)); if (d) link?.fast({ k: 'aim', d, ...(f.rail ? { r: 1 } : {}) }); return }
+    if (x === undefined || cue.mode !== 'aim' && !(cue.mode === 'golf' && club.phase === 'set')) return
+    const dx = (e.clientX - x) / Math.min(innerWidth, 480); if (Math.abs(dx) < .004) return
+    held.set(e.pointerId, e.clientX); link?.fast({ k: 'aim', d: +dx.toFixed(4) })
+  })
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { const q = e as PointerEvent, f = fl.get(q.pointerId); fl.delete(q.pointerId); if (f && cue.mode === 'flick' && stage === 'play') { const s = f.end(q.timeStamp, q.clientX, q.clientY); if (s) { buf.push([Math.round(now()), 'flick', +s.v.toFixed(2), +s.p.toFixed(2), +s.lean.toFixed(2)]); link?.sure({ k: 'flick', n: ++swingN, p: +s.p.toFixed(3), u: +(s.undo - lean.take(s.lean) / TURN).toFixed(4) }) } else if (f.weak) say('Flick up, a bit quicker') } if (held.delete((e as PointerEvent).pointerId)) set() })
+  addEventListener('contextmenu', e => e.preventDefault())
+}
+const holding = () => gripped || now() - gripAt < 900
+
+/* ---------- motion ---------- */
+function turn(e: DeviceOrientationEvent) {
+  if (e.beta == null) return
+  const r = Math.PI / 360, a = (e.alpha ?? 0) * r, b = e.beta * r, g = (e.gamma ?? 0) * r, cX = Math.cos(b), cY = Math.cos(g), cZ = Math.cos(a), sX = Math.sin(b), sY = Math.sin(g), sZ = Math.sin(a)
+  quat = [sX * cY * cZ - cX * sY * sZ, cX * sY * cZ + sX * cY * sZ, cX * cY * sZ + sX * sY * cZ, cX * cY * cZ - sX * sY * sZ]
+  path.push(Math.abs(e.timeStamp - now()) < 500 ? e.timeStamp : now(), quat)
+}
+function motion(e: DeviceMotionEvent) {
+  const r = e.rotationRate; if (!r || r.alpha == null) return
+  const t = Math.abs(e.timeStamp - now()) < 500 ? e.timeStamp : now(), g: Vec = [r.alpha, r.beta ?? 0, r.gamma ?? 0]
+  const c = e.acceleration, i = e.accelerationIncludingGravity
+  const a = c?.x != null ? Math.hypot(c.x, c.y ?? 0, c.z ?? 0) : i?.x != null ? Math.abs(Math.hypot(i.x, i.y ?? 0, i.z ?? 0) - 9.81) : 99
+  lastMotion = now()
+  buf.push([Math.round(t), ...g.map(v => Math.round(v)), +a.toFixed(1), ...quat.map(v => +v.toFixed(2))])
+  const golf = stage === 'play' && cue.mode === 'golf', hit = golf ? club.push(t, g, gripped || now() - gripAt < 300, cue.min) : null
+  if (link?.tv && !document.hidden) link.fast({ k: 'm', s: ++seq, T: Math.round(t + link.offset), q: quat.map(v => +v.toFixed(4)), ...(golf ? { b: Math.round(club.back), f: Math.round(club.far), w: Math.round(club.speed), h: gripped ? 1 : 0 } : {}) })
+  if (golf) { const z = cue.zone, on = !!z && club.far >= z[0] && club.far <= z[1] && club.phase !== 'thru' && club.phase !== 'done'; if (on !== spot) { spot = on; root.classList.toggle('spot', on); if (on) navigator.vibrate?.(18) } if (hit) send(hit, t); return } // a tick in the hand when it's back far enough
+  if (spot) { spot = false; root.classList.remove('spot') }
+  if (stage !== 'play' && stage !== 'practice' || (cue.mode === 'menu' || cue.mode === 'flick') && stage === 'play') return
+  const ev = det.push(t, g, a, holding())
+  if (!ev) { if (!holding() && Math.hypot(...g) > det.on * 1.5 && a > 30 && now() - noteT > 1500 && cue.mode !== 'tap') say('Hold the screen as you swing'); return }
+  if (stage === 'practice') { if (ev.type === 'confirm' && ev.peak > 480) learned(); return }
+  send(ev, t)
+}
+function send(ev: SwingEvent, t: number) {
+  if (ev.type === 'swing') { swingN++; buf.push([Math.round(t), 'swing', swingN, Math.round(ev.w)]); link.sure({ k: 'sw', n: swingN, T: t + link.offset }); if (cue.mode !== 'golf') sfx.whoosh(.5) }
+  else { const x = { rise: +path.rise(ev.tPeak).toFixed(2), twist: Math.round(path.twist(ev.tPeak)) }; buf.push([Math.round(t), 'peak', swingN, Math.round(ev.peak), x.rise, x.twist, Math.round(ev.back ?? 0)]); link.sure({ k: 'pk', n: swingN, T: ev.tPeak + link.offset, peak: Math.round(ev.peak), ref: Math.round(det.ref), ...(cue.mode === 'golf' ? { golf: Math.round(ev.back ?? 0) } : {}), ...x }) }
+}
+function learned() { stage = 'play'; navigator.vibrate?.([40, 50, 40]); sfx.join(); link.slow({ k: 'ready' }); hello(); paint() }
+
+/* ---------- messages from the big screen ---------- */
+const seen = new Set<number>()
+function recv(m: Msg) {
+  if (m.k === 'you') { me = { name: m.name, color: m.color }; known = m.known; if (ok(m.fit)) fit = m.fit; taken = m.taken ?? [] }
+  else if (m.k === 'cue') { const fresh = m.c.key !== cue.key || m.c.big !== cue.big; cue = m.c; if (fresh) { note = ''; if (cue.buzz) navigator.vibrate?.(cue.buzz) } }
+  else if (m.k === 'res') {
+    if (seen.has(m.id)) return; seen.add(m.id)
+    navigator.vibrate?.(m.buzz ?? (m.hit ? 40 : [12, 40, 12])); if (m.hit) { (sfx as any)[m.snd ?? 'hit'](m.power ?? .5); flash() }
+    if (m.say) say(m.say)
+  }
+  paint()
+}
+const say = (s: string) => { note = s; noteT = now(); paint(); setTimeout(paint, 1450) }
+function flash() { root.classList.remove('flash'); void root.offsetWidth; root.classList.add('flash') }
+
+function paint() {
+  const on = link?.tv, set = (big: string, sub = '', btn = '') => { if ($('big').textContent !== big) $('big').textContent = big; $('sub').textContent = sub; $('act').textContent = btn; $('act').hidden = !btn }
+  const live = on && stage === 'play', col = live && cue.color || me.color, menu = live && cue.mode === 'menu', noting = live && note && now() - noteT < 1400; if (!menu || cue.key !== 'lobby') wearing = false
+  root.style.setProperty('--me', col); root.dataset.stage = stage; root.dataset.mode = live ? cue.mode ?? 'swing' : ''
+  $('name').innerHTML = me.name ? (menu || !live ? `${esc(me.name)} <i>new name</i>` : esc(cue.name ?? me.name)) : ''; ($('name') as HTMLButtonElement).disabled = live && !menu
+  $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
+  if (stage === 'scan') set('Scan to play', 'Open this page on a computer or TV, then point your camera at the code it shows')
+  else if (stage === 'find') set('Looking for the game', 'Open Fone Sports on the big screen, or scan its code')
+  else if (!on) set(link?.up ? 'Waiting for the big screen' : 'Reconnecting', link?.up ? `Open Fone Sports there. Code ${room}` : 'Stay close, this fixes itself')
+  else if (stage === 'tap') set('Your phone is the bat', '', 'Tap to play')
+  else if (stage === 'nomotion') set('No motion from this phone', 'In Chrome, tap the icon left of the address, open Permissions and allow Motion sensors. Then try again.', 'Try again')
+  else if (stage === 'practice') set(holding() ? 'Swing!' : 'Hold and swing', holding() ? 'One big one, like you mean it' : 'Thumb on the screen, tight grip, one good swing')
+  else if (noting) set(note)
+  else set(cue.big, cue.sub)
+  const ch = live && !(noting && cue.mode !== 'menu') ? cue.choices ?? [] : [], html = ch.map(c => `<button data-c="${esc(c.k)}" class="${c.on ? 'on' : ''} ${c.k.replace(/\W.*/, '')}">${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('')
+  if (($('choices') as any)._h !== html) { ($('choices') as any)._h = html; $('choices').innerHTML = html } $('choices').hidden = !ch.length
+  $('wear').hidden = !wearing; $('pad').hidden = wearing; if (wearing) wardrobe()
+  $('foot').textContent = stage === 'tap' && keep && !home ? 'How your phone moves is saved, with no names, to make the game better' : link && on ? `${link.direct ? 'Direct link' : 'Through server'}${link.rtt ? `, ${Math.max(1, Math.round(link.rtt / 2))} ms` : ''}` : ''
+}
+
+/* ---------- hat, hair and shirt: every choice shows you wearing it ---------- */
+function wardrobe() {
+  const e = $('wear') as any, html = `<div id="mirror">${portrait(fit, true)}</div><div id="racks">${ROWS.map((r, i) => i === 2 && !part(fit, 1) ? '' : `<h3>${r.name}</h3><div style="--n:${Math.max(6, r.n)}">${Array.from({ length: r.n }, (_, n) => { const on = part(fit, i) === n, no = i === 5 && taken.includes(n); return `<button data-r="${i}" data-n="${n}" aria-label="${r.labels?.[n] ?? `${r.name} ${n + 1}`}${no ? ', taken' : ''}" aria-pressed="${on}" ${no ? 'disabled' : ''} ${r.colors ? `style="--s:${r.colors[n]}"` : ''}>${r.colors ? '' : portrait(swap(fit, i, n))}</button>` }).join('')}</div>`).join('')}</div><button data-r="done">Done</button>`
+  if (e._h === html) return; const y = document.getElementById('racks')?.scrollTop ?? 0; e._h = html; e.innerHTML = html; $('racks').scrollTop = y
+}
+
+/* ---------- keep the raw motion so the detector can be tuned from real arms ---------- */
+function flush() {
+  if (!keep || !buf.length || stage === 'tap' || stage === 'find') { buf = []; return }
+  const b = buf; buf = []
+  fetch(`api/rec?room=${room}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pid, off: Math.round(link.offset), rtt: +link.rtt.toFixed(1), direct: link.direct, d: b }) }).catch(() => {})
+}

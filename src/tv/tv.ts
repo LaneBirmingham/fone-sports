@@ -1,0 +1,236 @@
+import QRCode from 'qrcode'
+import * as T from 'three'
+import { TvLink, now, type Msg } from '../link'
+import { LEAD, power } from '../detect'
+import { sfx, unlock, audible, music, mute } from '../sound'
+import { Timing } from '../sports/timing'
+import { Stage, racketFrom, yawOf } from './stage'
+import { POSE, LOCALS, Person, lookOf, bob, jump, pump, tweak } from './person'
+import { SwingCheck } from './check'
+import { CricketView } from './cricket'
+import { BowlingView, loadPhysics } from './bowling'
+import { TennisView } from './tennis'
+import { GolfView } from './golf'
+import { CrokinoleView } from './crokinole'
+import { HowTo } from './howto'
+import { SHIRT, START, ok, part, swap } from '../fit'
+import '../tv.css'
+import { esc, type Ctx, type Cue, type Feel, type Meter, type Sport, type Who } from './sport'
+
+type Phone = { id: string; on: boolean; goneAt: number; ready: boolean; q: number[] | null; qAt: number; yaw: number | null; feel: Feel | null; n: number; delays: number[]; peak: number; peakN: number; gripN: number; flickN: number; seq: number; sent: string; actor: string; actorT: number }
+type Game = 'cricket' | 'bowling' | 'tennis' | 'golf' | 'crokinole'
+const NAMES = ['Dusty', 'Gecko', 'Mango', 'Skip', 'Banjo', 'Wattle', 'Sunny', 'Pickle', 'Biscuit', 'Snag', 'Lollie', 'Magpie', 'Bluey', 'Turbo', 'Nugget', 'Macca']
+const GAMES: Record<Game, { name: string; line: string; full: string; quick: string; view: new (x: Ctx, t: number) => Sport }> = {
+  cricket: { name: 'Backyard Cricket', line: 'Fence on the full is six. Over it is six and out.', full: '2 overs, 3 outs', quick: '1 over, 3 outs', view: CricketView },
+  bowling: { name: 'Path Bowling', line: 'Ten pins, one garden path. Mind the grass.', full: '10 frames', quick: '5 frames', view: BowlingView },
+  tennis: { name: 'Bedsheet Tennis', line: 'Your players run themselves. You just swing.', full: 'Best of 3 games', quick: '1 game', view: TennisView },
+  golf: { name: 'Backyard Golf', line: 'Chip it, putt it, get it in the bucket.', full: '9 holes', quick: '3 holes', view: GolfView },
+  crokinole: { name: 'Crate Crokinole', line: 'Flick yours in. Knock theirs off.', full: '3 rounds', quick: '1 round', view: CrokinoleView },
+}
+const ICON: Record<Game, string> = {
+  cricket: '<svg viewBox="0 0 48 48"><path d="M33 4l5 4-8 11-6-5z" fill="#e4572e"/><path d="M23 13l8 7-15 22c-4 4-12-2-9-7z" fill="#e8c98f"/><circle cx="37" cy="36" r="7" fill="#e3ee4a"/><path d="M31 32a7 7 0 0 1 12 1z" fill="#d5382c"/></svg>',
+  bowling: '<svg viewBox="0 0 48 48"><path d="M31 5c5 0 6 5 4 10-1 4 4 9 4 17 0 6-2 11-4 12h-8c-2-1-4-6-4-12 0-8 5-13 4-17-2-5-1-10 4-10z" fill="#f4ead6"/><path d="M26.500 14h9l.8 4h-10.600z" fill="#e4572e"/><circle cx="16" cy="32" r="12" fill="#5a3fa0"/><g fill="#2b1d4d"><circle cx="13" cy="26" r="1.700"/><circle cx="18" cy="25" r="1.700"/><circle cx="17" cy="30" r="1.700"/></g></svg>',
+  tennis: '<svg viewBox="0 0 48 48"><path d="M23 27l5 5-14 13-4-4z" fill="#2e86ab"/><ellipse cx="30" cy="17" rx="11" ry="14" transform="rotate(42 30 17)" fill="#f4ead6" stroke="#e4572e" stroke-width="3.500"/><circle cx="38" cy="38" r="6" fill="#e3ee4a"/></svg>',
+  golf: '<svg viewBox="0 0 48 48"><ellipse cx="25" cy="40" rx="20" ry="6" fill="#7a9e3f"/><ellipse cx="29" cy="39.500" rx="7" ry="2.600" fill="#2b1d14"/><path d="M28 5h2.400v34H28z" fill="#d9b27c"/><path d="M30 6l14 5.500L30 17z" fill="#e4572e"/><circle cx="13" cy="35.500" r="5.500" fill="#fffdf6"/><path d="M8.200 33.200a5.500 5.500 0 0 1 9.600 0z" fill="#2e86ab"/></svg>',
+  crokinole: '<svg viewBox="0 0 48 48"><circle cx="24" cy="25" r="21" fill="#7b4527"/><circle cx="24" cy="25" r="17" fill="#e5b06a"/><circle cx="24" cy="25" r="10.500" fill="#fae6b8" stroke="#3f2718" stroke-width="1.500"/><circle cx="24" cy="25" r="3" fill="#2b1d14"/><circle cx="34" cy="15" r="5.500" fill="#e4572e"/><circle cx="34" cy="15" r="2.300" fill="#f3a28a"/><circle cx="14" cy="33" r="5.500" fill="#2e86ab"/><circle cx="14" cy="33" r="2.300" fill="#8cc4dc"/></svg>',
+}
+const ORDER: Game[] = ['cricket', 'bowling', 'tennis', 'golf', 'crokinole'], $ = (id: string) => document.getElementById(id)!
+const ss = { get: (k: string) => { try { return sessionStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { sessionStorage.setItem(k, v) } catch {} } }
+const phones = new Map<string, Phone>(), people: Who[] = [], bodies = new Map<string, Person>(), locals: Person[] = [], timing = new Timing(), qp = new URLSearchParams(location.search)
+let link: TvLink, stage: Stage, mode: 'lobby' | 'intro' | 'play' | 'end' | 'check' = 'lobby', game: Game = 'cricket', view: Sport | null = null, how: HowTo | null = null, check: SwingCheck | null = null, room = '', versus = true, quick = qp.has('quick'), diag = false, quiet = false
+const kept = (k: string, d: boolean) => { try { const v = localStorage.getItem(k); return v ? v === '1' : d } catch { return d } }, keep = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '1' : '0') } catch {} return v }
+let guides = kept('fs-guides', true), together = kept('fs-together', true)
+let taping = false, endT = 0, shoutEnd = [0, 0, 0, 0], resId = 0, emptyT = 0, lastCue = 0, party = 0, tips: { e: HTMLElement; p: [number, number, number]; t: number; v: number; w?: number }[] = []
+
+export async function start() {
+  document.body.className = 'tv'
+  document.body.innerHTML = `<div id="stage"></div><div id="vig"></div><div id="split"></div>
+<section id="lobby"><h1>Fone Sports</h1><div id="scan"><p>Point your phone’s camera at the sheet</p><small id="url"></small></div><div id="pick">${ORDER.map((g, i) => `<button data-g="${g}">${ICON[g]}<kbd>${i + 1}</kbd><b>${GAMES[g].name}</b><span></span></button>`).join('')}</div></section>
+<div id="hud"></div><div id="tips"></div><div id="tags"></div><div id="meter" hidden><span></span><u></u><b></b></div>${'<div class="shout"><b></b><span></span></div>'.repeat(4)}<section id="intro" hidden></section><section id="end" hidden></section><div id="call" hidden><b></b><span></span></div><div id="results" hidden></div>
+<ul id="pals"></ul><nav><button data-k="q"></button><button data-k="v"></button><button data-k="b"></button><button data-k="g"></button><button data-k="l">Lobby<kbd>L</kbd></button><button data-k="m"></button><button data-k="c">Swing check<kbd>C</kbd></button><button data-k="d">Stats<kbd>D</kbd></button><button data-k="f">Full screen<kbd>F</kbd></button></nav><button id="wake">Click for sound and full screen</button><div id="off" hidden></div><div id="wipe">${'<i></i>'.repeat(17)}</div>`
+  room = (qp.get('room') ?? ss.get('fs-room') ?? '').toUpperCase(); if (!/^[A-Z]{4}$/.test(room)) room = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'BCDFGHJKLMNPQRSTVWXZ'[b % 20]).join(''); ss.set('fs-room', room)
+  await Promise.all([document.fonts.load('400 40px Shrikhand'), document.fonts.load('700 20px Cabin')]).catch(() => {})
+  stage = new Stage($('stage')); for (const l of LOCALS) { const p = new Person(stage.scene, l.look, l.color); p.show(false); locals.push(p) } lobby()
+  const info = await fetch('api/info').then(r => r.json()).catch(() => ({})); taping = !!info.rec; const url = new URL(info.url || document.baseURI); url.search = `?j=${room}`; url.hash = ''
+  const c = document.createElement('canvas'); await QRCode.toCanvas(c, url.href, { width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2b1d14', light: '#fffdf6' } }); const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
+  $('url').textContent = url.host + url.pathname.replace(/\/$/, ''); $('lobby').dataset.url = url.href
+  link = new TvLink(room, { msg, join: id => { const p = phone(id); if (p) { p.on = true; p.sent = ''; you(p) } }, leave: id => { const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').textContent = 'The game moved to another screen. Reload to bring it back here.' } })
+  $('wake').onclick = () => { unlock(); $('wake').hidden = true; document.documentElement.requestFullscreen?.().catch(() => {}); tune() }
+  addEventListener('pointerdown', () => { unlock(); setTimeout(tune, 200) }); document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.onclick = () => { key(b.dataset.k!); b.blur() }); document.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.onclick = () => { intro(b.dataset.g as Game); b.blur() })
+  addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; unlock(); setTimeout(tune, 200); $('wake').hidden = true; key(e.key === ' ' ? 'enter' : e.key.toLowerCase()) })
+  let idle = 0; const stir = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 2500) as any }; addEventListener('pointermove', stir); stir()
+  const wake = () => (navigator as any).wakeLock?.request('screen').catch(() => {}); wake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
+  let prev = now(); const loop = () => { requestAnimationFrame(loop); const t = now(); frame(t, Math.min(100, t - prev)); prev = t }; loop(); setInterval(sweep, 500); setInterval(() => { fetch('api/info').catch(() => {}) }, 240000); // Shartifacts stops a backend after 15 minutes without a request, and an open socket doesn't count
+  void loadPhysics()
+  ;(window as any).fs = { phones, people, timing, get view() { return view }, get check() { return check }, get how() { return how }, get mode() { return mode }, get game() { return game }, link, key, stage, bodies, locals }
+}
+const tune = () => music((mode === 'lobby' || mode === 'intro') && !quiet)
+function key(k: string) {
+  const g = ORDER[+k - 1]; if (g) intro(g); else if (k === 'enter') mode === 'intro' ? begin() : mode === 'end' ? intro(game) : mode === 'lobby' ? intro(game) : mode === 'play' && view?.skip?.()
+  else if (k === 'c') startCheck(); else if (k === 'v') versus = !versus; else if (k === 'b') together = keep('fs-together', !together); else if (k === 'g') guides = keep('fs-guides', !guides); else if (k === 'arrowright') how?.go(1); else if (k === 'arrowleft') how?.go(-1); else if (k === 'q') quick = !quick; else if (k === 'l' || k === 'escape') lobby(); else if (k === 'd') diag = !diag; else if (k === 'm') { quiet = !quiet; mute(quiet); tune() } else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
+}
+
+/* ---------- who's here ---------- */
+function phone(id: string): Phone | null {
+  let p = phones.get(id); if (p) return p
+  if (people.length >= 4) { const gone = [...phones.values()].find(q => !q.on && mode !== 'play'); if (!gone) { link.send(id, { k: 'cue', c: { big: 'Four players is the limit', sub: 'You’re next when someone leaves', mode: 'menu' } }); return null } forget(gone.id) }
+  p = { id, on: true, goneAt: 0, ready: false, q: null, qAt: 0, yaw: null, feel: null, n: -1, delays: [], peak: 0, peakN: -1, gripN: -1, flickN: -1, seq: 0, sent: '', actor: '', actorT: 0 }; phones.set(id, p); add(id, id); sfx.join(); return p
+}
+function add(id: string, ph: string) {
+  const look = [0, 1, 2, 3].find(n => !people.some(q => q.look === n))!, known = JSON.parse(ss.get('fs-names') ?? '{}'), w: Who = { id, phone: ph, name: known[id] && !people.some(p => p.name === known[id]) ? known[id] : pick(), color: '', look, fit: '' }
+  w.fit = shirted(START[look], id); w.color = SHIRT[part(w.fit, 5)]; people.push(w); names(); const b = new Person(stage.scene, lookOf(w.fit), w.color); bodies.set(id, b); if (mode === 'play' || mode === 'intro') b.show(false); told()
+}
+/** two players in the same shirt would be hard to tell apart, so the second gets the next one along */
+function shirted(f: string, id: string) { let n = part(f, 5); while (people.some(p => p.id !== id && part(p.fit, 5) === n)) n = (n + 1) % SHIRT.length; return swap(f, 5, n) }
+function dress(w: Who, f: string) {
+  w.wish = f; if (mode === 'play' || mode === 'intro') return; const fit = shirted(f, w.id); if (fit === w.fit) return; w.fit = fit; w.color = SHIRT[part(fit, 5)]
+  const old = bodies.get(w.id)!, b = new Person(stage.scene, lookOf(fit), w.color); b.hold(old.kind); b.show(old.g.visible); old.remove(); bodies.set(w.id, b); changed.set(w.id, now()); stage.puff([old.g.position.x, 0, old.g.position.z], 7); told()
+}
+/** every wardrobe needs to know which shirts are gone */
+function told() { for (const p of phones.values()) you(p) }
+const changed = new Map<string, number>()
+const names = () => ss.set('fs-names', JSON.stringify({ ...JSON.parse(ss.get('fs-names') ?? '{}'), ...Object.fromEntries(people.map(p => [p.id, p.name])) }))
+const pick = () => { const free = NAMES.filter(n => !people.some(p => p.name === n)); return free[Math.floor(Math.random() * free.length)] }
+function drop(id: string) { bodies.get(id)?.remove(); bodies.delete(id); const i = people.findIndex(p => p.id === id); if (i >= 0) people.splice(i, 1); told() }
+function forget(ph: string) { for (const w of people.filter(p => p.phone === ph)) drop(w.id); phones.delete(ph) }
+const mine = (ph: string) => people.filter(p => p.phone === ph), you = (p: Phone) => { const w = mine(p.id)[0]; if (w) link.send(p.id, { k: 'you', name: w.name, color: w.color, known: p.ready, fit: w.fit, taken: people.filter(q => q !== w).map(q => part(q.fit, 5)) }) }
+const away = (id: string) => { const p = phones.get(people.find(q => q.id === id)?.phone ?? ''); return !p || !p.on && now() - p.goneAt > 4000 }
+const active = () => people.filter(w => { const p = phones.get(w.phone); return p?.on && p.ready })
+
+function msg(id: string, m: Msg) {
+  const p = phone(id); if (!p) return; const t = now()
+  switch (m.k) {
+    case 'm': if (m.s < p.seq && p.seq - m.s < 500) return; p.seq = m.s; p.q = m.q; p.qAt = t; p.feel = m.b === undefined ? null : { back: m.b, far: m.f ?? m.b, speed: m.w, held: !!m.h }; if (p.yaw === null) p.yaw = yawOf(m.q); return
+    case 'hello': p.ready ||= m.ready; if (ok(m.fit) && mine(id)[0]) dress(mine(id)[0], m.fit); p.sent = ''; you(p); rec({ hello: m, id }); return
+    case 'ready': p.ready = true; p.sent = ''; sfx.join(); stage.confetti([0, 4, 2], 30, 4); return
+    case 'shuffle': { const w = mine(id)[0]; if (w && mode !== 'play') { w.name = pick(); names(); you(p); p.sent = '' } return }
+    case 'pick': choose(p, m.c); return
+    case 'fit': if (ok(m.f) && mine(id)[0]) { dress(mine(id)[0], m.f); sfx.tick() } return
+    case 'aim': if (mode === 'play') m.r ? view!.slide?.(who(id) ?? '', m.d) : view!.aim?.(who(id) ?? '', m.d, t); return
+    case 'flick': { if (m.n === p.flickN) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
+    case 'grip': if (m.n === p.gripN) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
+    case 'sw': {
+      if (m.n === p.n) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
+      const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
+    }
+    case 'pk': { if (m.n === p.peakN) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
+  }
+}
+const who = (ph: string) => view?.actor(ph) ?? null
+function choose(p: Phone, c: string) {
+  if (mode === 'play') { if (c === 'quit') lobby(); else { const w = who(p.id); if (w) view!.pick?.(w, c) } p.sent = ''; return }
+  if (c in GAMES) intro(c as Game); else if (c === 'len') quick = !quick; else if (c === 'vs') versus = !versus; else if (c === 'tog') together = keep('fs-together', !together); else if (c === 'guides') guides = keep('fs-guides', !guides); else if (c === 'again') intro(game); else if (c === 'lobby' || c === 'quit') lobby(); else if (c === 'go') begin(); else if (c === 'next' || c === 'back') { how?.go(c === 'next' ? 1 : -1); sfx.tick() }
+  else if (c === 'mate' && people.length < 4) { add(p.id + '~' + Math.random().toString(36).slice(2, 5), p.id); sfx.join() } else if (c === 'solo') { for (const w of mine(p.id).slice(1)) drop(w.id) } p.sent = ''
+}
+function sweep() {
+  const t = now(); if (mode !== 'play') for (const p of [...phones.values()]) if (!p.on && t - p.goneAt > 45000) forget(p.id)
+  if (mode === 'play' && [...phones.values()].every(p => !p.on)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (audible()) $('wake').hidden = true
+}
+
+/* ---------- moving between screens ---------- */
+// Fence palings shut (170 ms), the change happens behind them, then they drop. Only ever used from menus, never while a ball is live.
+let wipeT = 0, wipeDo: (() => void) | null = null
+function wipe(f: () => void) { if (wipeDo) return; wipeDo = f; wipeT = now(); $('wipe').className = 'shut' }
+function wiping(t: number) { if (wipeDo && t - wipeT > 230) { const f = wipeDo; wipeDo = null; f(); $('wipe').className = 'open'; wipeT = t } else if (!wipeDo && wipeT && t - wipeT > 520) { wipeT = 0; $('wipe').className = '' } }
+function clear() { how?.dispose(); how = null; stage.room(false); view?.dispose(); meter(null); stage.split(1); hush(); stage.yard.cricket.stumps.visible = true; view = null; check = null; for (const l of locals) l.show(false); stage.ball(null); stage.ring(null); $('hud').innerHTML = ''; tips.forEach(x => x.e.remove()); tips = [] }
+function lobby() { if (mode === 'lobby' || mode === 'check') toLobby(); else wipe(toLobby) }
+function toLobby() { clear(); mode = 'lobby'; for (const w of people) if (w.wish) dress(w, w.wish); stage.yard.use('lobby'); for (const [id, b] of bodies) { b.show(true); b.hold(people.find(p => p.id === id)!.look % 2 ? 'bat' : 'racket') } stage.shot([0, 2.2, 11.6], [0, 1.62, -1], 36, 700); tune() }
+function intro(g: Game) {
+  if (!active().length) { say('', 'Join with a phone first', 1600); return }
+  wipe(() => toIntro(g))
+}
+async function toIntro(g: Game) {
+  clear(); game = g; mode = 'intro'; stage.yard.use(g); for (const b of bodies.values()) b.show(false); $('intro').innerHTML = ''; sfx.go(); tune(); if (g === 'bowling') { stage.shot([4, 4, 9], [0, .6, -6], 40, 0); await loadPhysics(); if (mode !== 'intro' || game !== g || how) return }
+  const a = active(); if (!a.length) { lobby(); return } stage.room(true); how = new HowTo({ stage, tip, meter, bodies, locals }, g, a, new Set(a.map(p => p.phone)).size, $('intro'), GAMES[g].name, k => k === 'go' ? void begin() : how?.go(k === 'next' ? 1 : -1))
+}
+async function begin() {
+  if (mode !== 'intro') return; const a = active().map(p => ({ ...p })), g = game; if (!a.length) { lobby(); return } if (g === 'bowling') await loadPhysics(); if (mode !== 'intro' || game !== g) return
+  wipe(() => play(a, g))
+}
+function play(a: Who[], g: Game) {
+  clear(); mode = 'play'; for (const b of bodies.values()) b.show(false)
+  const seen = new Set<string>(), one = a.filter(p => !seen.has(p.phone) && seen.add(p.phone)), group = g === 'tennis' ? one : a // tennis is everyone at once, so it's one player a phone
+  for (const p of group) bodies.get(p.id)!.show(true)
+  const x: Ctx = { stage, timing, people: group, quick, versus, body: id => bodies.get(id)!, local: i => locals[i], live: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p?.q && p.yaw !== null && now() - p.qAt < 400 ? racketFrom(p.q, p.yaw) : null }, feel: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p && now() - p.qAt < 400 ? p.feel : null }, away, say, tip, get guides() { return guides }, meter, together, wipe: f => wipe(() => { hush(); if (view === v) f() }), reply: (id, r) => { const w = a.find(q => q.id === id); if (w && who(w.phone) === id) link.send(w.phone, { k: 'res', id: ++resId, ...r }) }, log: rec }
+  const v = view = new GAMES[g].view(x, now()); rec({ begin: g, people: group.length, quick, versus }); tune()
+}
+function finish() {
+  const r = view!.ranks(), h = view!.headline(); rec({ end: game, ranks: r }); clear(); mode = 'end'; endT = party = now(); stage.yard.use(game); sfx.win(); sfx.cheer(); for (const b of bodies.values()) { b.show(true); b.hold('none') }
+  $('end').innerHTML = `<h2>${esc(h)}</h2><ol>${r.map(p => `<li style="--c:${p.color}" class="${p.won ? 'won' : ''}"><span>${esc(p.name)}</span>${p.note ? `<small>${p.note}</small>` : '<small></small>'}<b>${p.score}</b></li>`).join('')}</ol>`; winners = r.filter(p => p.won).map(p => p.name).join(' + '); botWon = r.some(p => p.won && !p.id); stage.yard.cricket.stumps.visible = false; stage.shot([3.4, 1.9, 11], [.7, 1.55, 3], 36, 0)
+}
+let winners = '', botWon = false
+function startCheck() {
+  if (!active().length) { say('', 'Join with a phone first', 1600); return } lobby(); mode = 'check'
+  check = new SwingCheck(now(), s => {
+    $('call').className = s.kind; ($('call').children[0] as HTMLElement).textContent = s.text; ($('call').children[1] as HTMLElement).textContent = s.sub
+    if (s.kind === 'count') sfx.tick(); if (s.kind === 'swing') sfx.go(); if (s.kind === 'end') { const c = check!; results(c); lobby(); check = c; $('results').hidden = false; setTimeout(() => $('results').hidden = true, 20000) }
+  }, qp.has('quick') ? 4 : 10, qp.has('quick') ? 2000 : 9000); for (const p of phones.values()) if (p.on && p.ready) check.row(p.id)
+}
+const mid = (a: number[]) => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0
+function results(c: SwingCheck) {
+  const rows = [...c.rows].map(([id, r]) => ({ p: mine(id)[0], r, id })); rec({ check: rows.map(({ id, r }) => ({ id, ...r, got: [...r.got] })) })
+  $('results').innerHTML = `<h2>Swing check</h2><table><tr><th></th><th>Swings caught</th><th>Extra swings</th><th>Swings when still</th><th>Off the word by</th><th>Phone to screen</th></tr>${rows.map(({ p, r }) => `<tr><td><i style="background:${p?.color}"></i>${esc(p?.name ?? 'Left')}</td><td>${r.caught} of ${c.swings}</td><td>${r.extra}</td><td>${r.calm}</td><td>${Math.round(mid(r.errs))} ms</td><td>${Math.round(mid(r.delays))} ms, worst ${Math.round(Math.max(0, ...r.delays))}</td></tr>`).join('')}</table>`
+}
+function rec(o: any) { if (taping) fetch(`api/rec?room=${room}`, { method: 'POST', body: JSON.stringify({ tv: Math.round(now()), ...o }) }).catch(() => {}) }
+
+/* ---------- words on screen ---------- */
+const shouts = () => document.querySelectorAll<HTMLElement>('.shout'), hush = () => shouts().forEach((e, i) => { e.className = 'shout'; shoutEnd[i] = 0 })
+/** v: only in that player's part of the screen */
+function say(big: string, sub = '', ms = 1300, v = -1) {
+  if (!big && !sub) return; const part = v >= 0 && stage.views.length > 1, i = part ? v : 0, e = shouts()[i], [x, y, w] = stage.views[i].rect; shoutEnd[i] = now() + ms; e.style.cssText = part ? `left:${x * 100}%;right:${(1 - x - w) * 100}%;--y:${y * 100}vh` : ''
+  e.children[0].innerHTML = [...big].map((c, i) => c === ' ' ? ' ' : `<i style="--i:${i}">${esc(c)}</i>`).join('').replace(/((?:<i[^>]*>[^<]*<\/i>)+)/g, '<u>$1</u>'); (e.children[1] as HTMLElement).textContent = sub; e.className = 'shout'; void e.offsetWidth; e.className = 'shout on' + (big ? /[!]$/.test(big) ? ' loud' : '' : ' small') + (part ? ' part' : '')
+}
+/** the bar above the bowler: it runs up to a green part, and that's when to let go */
+function meter(m: Meter | null) {
+  const e = $('meter'); if (e.hidden !== !m) e.hidden = !m; if (!m) return; const all = m.lead + m.to + 130, x = (v: number) => clamp01((v + m.lead) / all) * 100, on = !m.done && m.at > m.from && m.at < m.to, [bar, dot, word] = [...e.children] as HTMLElement[]
+  bar.style.width = x(m.at) + '%'; dot.style.left = x(m.at) + '%'; const z = `left:${x(m.from)}%;width:${x(m.to) - x(m.from)}%`; if (word.style.cssText !== z) word.style.cssText = z; e.className = m.done ? 'done ' + m.done.replace(/\W/g, '').toLowerCase() : on ? 'on' : ''; const w = m.done ?? (on ? m.word : 'Wait'); if (word.dataset.w !== w) word.dataset.w = w
+}
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+function tip(text: string, p: [number, number, number], color = '', v = 0) { const e = document.createElement('b'); e.textContent = text; if (color) e.className = 'good'; $('tips').append(e); tips.push({ e, p, t: now(), v }); if (tips.length > 8) tips.shift()!.e.remove() }
+
+/* ---------- what each phone shows ---------- */
+function cueFor(p: Phone): Cue | null {
+  if (!p.ready) return null; const ws = mine(p.id), many = [...phones.values()].filter(q => q.on && q.ready).length > 1
+  const len = { k: 'len', label: quick ? 'Quick game' : 'Full game', sub: quick ? 'Tap for a full one' : 'Tap for a quick one' }, vs = many ? [{ k: 'vs', label: versus ? 'Against each other' : 'Same team', sub: 'Tennis sides' }, { k: 'tog', label: together ? 'All at once' : 'Take turns', sub: 'Bowling and golf' }] : [], aid = { k: 'guides', label: guides ? 'Swing guides on' : 'Swing guides off', sub: 'Green shows when to swing' }, mate = ws.length > 1 ? [{ k: 'solo', label: 'Just me again', sub: `Sharing with ${ws.slice(1).map(w => w.name).join(', ')}` }] : [], more = people.length < 4 ? [{ k: 'mate', label: 'Add a mate', sub: 'Pass this phone around' }] : []
+  if (mode === 'lobby') return { mode: 'menu', big: 'Pick a game', sub: '', choices: [...ORDER.map(k => ({ k, label: GAMES[k].name })), { k: 'look', label: 'Your look', sub: 'Hat, hair and shirt' }, len, ...vs, aid, ...more, ...mate], key: 'lobby' }
+  if (mode === 'intro') return { mode: 'menu', big: how?.now.title ?? GAMES[game].name, sub: 'Watch the big screen', quit: true, choices: [{ k: 'go', label: !how || how.last ? 'Play' : 'Skip', sub: !how || how.last ? undefined : 'Straight to the game' }, ...how && how.steps.length > 1 ? [{ k: 'back', label: 'Back' }, { k: 'next', label: 'Next' }] : []], key: 'intro' + game }
+  if (mode === 'end') return { mode: 'menu', big: ws.some(w => winners.split(' + ').includes(w.name)) ? 'You win!' : botWon ? 'So close' : 'Good game', sub: '', choices: [{ k: 'again', label: 'Play again' }, { k: 'lobby', label: 'Pick another game' }, len], key: 'end' }
+  if (mode === 'check') return { mode: 'swing', big: 'Swing check', sub: 'Follow the big screen', quit: true, key: 'check' }
+  const id = who(p.id); if (!id) return { mode: 'tap', big: 'Game on', sub: 'You’re in the next one', key: 'wait' }
+  const w = people.find(q => q.id === id), c = view!.cue(id); if (p.actor !== id) { p.actorT = p.actor ? now() : -1e9; p.actor = id }
+  return { ...c, name: w?.name, color: c.color ?? w?.color, ...(ws.length > 1 && now() - p.actorT < 3800 && c.key !== 'w' ? { big: `${w?.name}’s turn`, sub: 'Pass the phone over', key: 'pass' + id } : {}) }
+}
+function cues() { for (const p of phones.values()) if (p.on) { const c = cueFor(p); if (!c) continue; const s = JSON.stringify(c); if (s !== p.sent) { p.sent = s; link.send(p.id, { k: 'cue', c }) } } }
+
+/* ---------- every frame ---------- */
+const SPOTS = [[-3.1, 1.5], [3.1, 1.5], [-4.6, .6], [4.6, .6]]
+function frame(t: number, dt: number) {
+  wiping(t); check?.tick(t); if (mode === 'play') { view!.tick(t, dt); if (view!.over && !endT) endT = t; if (view!.over && t - endT > 1600) wipe(() => { endT = 0; finish() }) } else endT = mode === 'end' ? endT : 0
+  if (mode === 'intro' && how) { how.tick(t, dt); if (how.done) void begin() }
+  if (mode === 'lobby' || mode === 'check') {
+    people.forEach((w, i) => { const p = phones.get(w.phone)!, own = w.id === w.phone, q = own && p.q && p.yaw !== null && t - p.qAt < 400 ? racketFrom(p.q, p.yaw + Math.PI) : null, [x, z] = SPOTS[i]; bodies.get(w.id)!.set({ x, z, yaw: -x * .09, pose: q ? POSE.stand : t - (changed.get(w.id) ?? -1e9) < 760 ? jump(POSE.cheer, t - changed.get(w.id)!) : p.ready ? bob(POSE.hips, t + i * 300, .015, 240) : bob(POSE.phone, t, .015, 260), dt, live: q }) })
+    if (mode === 'lobby') [[0, -6.4, -2.6, .5], [1, 6.6, -3, -.5]].forEach(([n, x, z, y]) => { locals[n].show(true); locals[n].set({ x, z, yaw: y, pose: bob(n ? POSE.hips : POSE.rest, t + n * 700, .014, 300), dt }) })
+  }
+  if (mode === 'end') { people.forEach((w, i) => { const win = winners.split(' + ').includes(w.name); bodies.get(w.id)!.set({ x: 2.95 + (i - (people.length - 1) / 2) * 1.15, z: win ? 4.3 : 3.4, yaw: .05, pose: win ? jump(POSE.cheer, t + i * 80) : bob(POSE.hips, t + i * 300), dt }) }); if (botWon) LOCALS.forEach((l, i) => { if (winners.includes(l.name)) { locals[i].show(true); locals[i].hold('none'); locals[i].set({ x: 2.2 + i % 2 * 1.3, z: people.length > 1 ? 5.2 : 4.6, yaw: 0, pose: jump(POSE.cheer, t + i * 70), dt }) } }); if (!botWon && t - party > 1500 && t - endT < 9000) { party = t; stage.confetti([0, 5.5, 3], 70, 7) } }
+  if (t - lastCue > 90) { lastCue = t; cues(); paint() } stage.render(dt)
+  shoutEnd.forEach((e, i) => { if (e && t > e) { shoutEnd[i] = 0; shouts()[i].classList.remove('on') } })
+  tips = tips.filter(x => { const k = (t - x.t) / 1000; if (k > 1) { x.e.remove(); return false } const s = stage.screen([x.p[0], x.p[1] + k * .35, x.p[2]], x.v), [rx, ry, rw, rh] = (stage.views[x.v] ?? stage.views[0]).rect.map(n => n * 100); const z = k < .09 ? 1.18 * k / .09 : k < .2 ? 1.18 - .18 * (k - .09) / .11 : k > .86 ? 1 - (k - .86) / .14 : 1; x.e.style.cssText = `left:${Math.min(rx + rw * .94 - (x.w ??= x.e.offsetWidth / innerWidth * 100), Math.max(rx + rw * .04, s.x))}%;top:${Math.min(ry + rh * .8, Math.max(ry + rh * .14, s.y))}%;transform:translate(4%,-50%) rotate(-3deg) scale(${z.toFixed(3)})`; return true })
+  if (mode !== 'play' && mode !== 'intro') for (const w of people) { const e = document.getElementById('tag-' + w.id), b = bodies.get(w.id)!; if (e) { const s = stage.screen([b.g.position.x, 2.12, b.g.position.z]); e.style.left = s.x + '%'; e.style.top = s.y + '%' } }
+}
+function set(id: string, html: string) { const e = $(id) as any; if (e._h !== html) { e._h = html; e.innerHTML = html } }
+/** Changes only what is different, so a score can hop when it changes and nothing else flickers. */
+function patch(a: Element, b: Element) {
+  for (const n of ['class', 'style']) if (a.getAttribute(n) !== b.getAttribute(n)) { a.setAttribute(n, b.getAttribute(n) ?? ''); if (n === 'class') hop(a) }
+  const words = (e: Element) => [...e.childNodes].map(n => n.nodeType === 3 ? n.nodeValue : '|').join('')
+  if (a.children.length !== b.children.length || a.children.length && words(a) !== words(b) || [...a.children].some((c, i) => c.tagName !== b.children[i].tagName)) { a.innerHTML = b.innerHTML; return }
+  if (!a.children.length) { if (a.textContent !== b.textContent) { a.textContent = b.textContent; hop(a) } } else [...a.children].forEach((c, i) => patch(c, b.children[i]))
+}
+const hop = (e: Element) => { if (e.matches('b, .balls i, .lanes u')) e.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.5) rotate(-6deg)', offset: .35 }, { transform: 'scale(.94)', offset: .7 }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }) }
+function setHud(html: string) { const e = $('hud') as any; if (e._h === html) return; e._h = html; const n = document.createElement('div'); n.innerHTML = html; e.children.length ? patch(e, n) : e.innerHTML = html }
+function paint() {
+  const n = active().length; document.body.dataset.mode = mode; document.body.dataset.split = String(stage.views.length); document.body.classList.toggle('some', n > 0); $('lobby').hidden = mode !== 'lobby'; $('intro').hidden = mode !== 'intro'; $('end').hidden = mode !== 'end'; $('call').hidden = mode !== 'check'; if (mode !== 'lobby') $('results').hidden = true
+  document.body.dataset.game = mode === 'lobby' ? '' : game; if (mode === 'play') setHud(view!.hud()); else set('hud', ''); const b = (k: string) => document.querySelector(`nav [data-k=${k}]`)!, lab = (k: string, s: string) => { const h = `${s}<kbd>${k.toUpperCase()}</kbd>`; if (b(k).innerHTML !== h) b(k).innerHTML = h }
+  lab('q', quick ? 'Quick games' : 'Full games'); lab('v', versus ? 'Tennis: against each other' : 'Tennis: same team'); lab('b', together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns'); lab('g', guides ? 'Swing guides on' : 'Swing guides off'); lab('m', quiet ? 'Sound off' : 'Sound on'); document.querySelectorAll<HTMLElement>('[data-g] span').forEach((e, i) => { const G = GAMES[ORDER[i]]; e.textContent = quick ? G.quick : G.full })
+  set('tags', mode === 'play' || mode === 'intro' ? '' : people.map(w => { const p = phones.get(w.phone)!; return `<b id="tag-${w.id}" style="--c:${w.color}">${esc(w.name)}${!p.on ? '<small>reconnecting</small>' : !p.ready ? '<small>hold and swing to join</small>' : ''}</b>` }).join(''))
+  set('pals', diag ? [...phones.values()].map(p => { const w = mine(p.id)[0]; return `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b><small>${p.on ? link.direct(p.id) ? 'direct' : 'through server' : 'gone'} · ${p.delays.length ? Math.round(mid(p.delays)) + ' ms' : 'no swings yet'}${p.peak ? ` · ${p.peak}°/s` : ''} · screen lag ${Math.round(timing.bias(p.id))} ms</small></li>` }).join('') : mode === 'play' ? [...phones.values()].filter(p => !p.on).map(p => `<li style="--c:${mine(p.id)[0]?.color}"><b>${esc(mine(p.id)[0]?.name ?? '')}</b> reconnecting</li>`).join('') : '')
+}

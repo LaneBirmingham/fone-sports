@@ -1,0 +1,17 @@
+node_modules/
+/dist/
+/bin/
+/certs/
+/recordings/
+test/out/
+dev/.app_id.local
+/.play/
+# early experiments and design proposals stay on the machine they were made on
+/spikes/
+/report/
+# notes and queue of whoever coordinates the work
+/progress/
+/tmp*/
+__pycache__/
+.DS_Store
+.env*
