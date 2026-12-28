@@ -4,7 +4,7 @@ import { sfx, unlock } from '../sound'
 import { Flick } from '../flick'
 import { ROWS, ok, part, portrait, swap } from '../fit'
 import { APP, ROOM, VIA, newRoom } from '../cast'
-import { Caster, HOLD, could } from './cast'
+import { ALONG, Caster, could } from './cast'
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch {} } }
 const pid = store.get('fs-id') ?? Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('') + 'a0'; store.set('fs-id', pid)
@@ -31,7 +31,7 @@ export async function start(code: string | null) {
   $('choices').addEventListener('scroll', edge); addEventListener('resize', () => setTimeout(paint, 60)); grips(); paint()
   home = await fetch('api/info').then(r => r.json()).then(r => { keep = !!r.rec; return !!r.home }, () => false)
   setInterval(() => flush(), 1000); setInterval(paint, 1000); if (code && !ROOM.test(code.toUpperCase())) { code = null; bad = true }
-  if (APP && could() && (!code || casting())) tv = new Caster(() => room || (spare ||= newRoom()), cast, r => { if (r !== room) join(r) }) // not for a friend who scanned the sheet
+  if (APP && could() && (!code || casting() === code.toUpperCase())) tv = new Caster(() => room || (spare ||= newRoom()), cast, r => { if (r !== room) join(r) }) // not for a friend who scanned the sheet
   if (!code && !home) { stage = 'scan'; paint(); return }
   while (!link && !(code ??= '')) {
     code = await fetch('api/room').then(r => r.json()).then(r => { games = r.n ?? 0; return r.room }, () => ''); paint()
@@ -42,13 +42,14 @@ export async function start(code: string | null) {
 function join(r: string) {
   link?.close(); known = false; room = r
   const l: PhoneLink = link = new PhoneLink(room, pid, recv, met => { if (l !== link) return; if (link.up !== up) log((up = link.up) ? 'online' : 'offline'); if (link.tv) here = true; else if (here && !dropT) dropT = now(); if (link.tv) dropT = 0; tv?.seen(link.up, link.tv); if (met) hello(); paint() })
-  if (stage === 'find' || stage === 'scan') stage = 'tap'; if (tv) history.replaceState(null, '', '?j=' + room + (HOLD ? '&hold' : '')) /* so that opening it again comes back here */; since = now(); setTimeout(paint, 2600); paint()
+  if (stage === 'find' || stage === 'scan') stage = 'tap'; if (tv) history.replaceState(null, '', '?j=' + room + ALONG) /* so that opening it again comes back here */; if (tv && (tv.state === 'busy' || tv.state === 'on')) casting(room); since = now(); setTimeout(paint, 2600); paint()
 }
 
 /* ---------- a TV started from here ---------- */
-const casting = (on?: boolean) => { try { if (on) sessionStorage.setItem('fs-cast', '1'); return !!sessionStorage.getItem('fs-cast') } catch { return false } }
+/** the room this phone started on a TV: opening it again, even tomorrow, offers the TV again */
+const casting = (on?: string) => { if (on) store.set('fs-cast', on); return store.get('fs-cast') ?? '' }
 /** something about the TV has changed: once one is picked, there's a room to wait in */
-function cast() { const going = tv!.state === 'busy' || tv!.state === 'on'; if (going) casting(true); else if (!link?.tv) { here = false; dropT = 0 } if (tv!.state === 'busy' && !link) join(spare ||= newRoom()); paint() }
+function cast() { const going = tv!.state === 'busy' || tv!.state === 'on'; if (going) casting(room || spare); else if (!link?.tv) { here = false; dropT = 0 } if (tv!.state === 'busy' && !link) join(spare ||= newRoom()); paint() }
 /** the TV was picked, but can't play or hasn't turned up */
 const stuck = () => !!tv && (tv.state === 'on' || tv.state === 'busy') && !link?.tv && (tv.why === 'old' || now() - Math.max(tv.from, dropT) > 45000)
 const hello = () => link.slow({ k: 'hello', ready: stage === 'play', hid: document.hidden, ...(ok(store.get('fs-fit')) ? { fit: store.get('fs-fit') } : {}), w: innerWidth, h: innerHeight })
@@ -146,7 +147,7 @@ function paint() {
   const live = on && stage === 'play', col = live && cue.color || me.color, menu = live && cue.mode === 'menu', own = cue.key === 'left' || cue.key === 'hold', noting = (live || (on || waiting) && stage === 'practice') && note && now() - noteT < 1400; if (!menu || cue.key !== 'lobby') wearing = false
   root.style.setProperty('--me', col); root.dataset.stage = stage; root.dataset.mode = live ? cue.mode ?? 'swing' : ''
   $('name').innerHTML = me.name ? (menu && !own || !live ? `${esc(me.name)} <i>Change name</i>` : esc(cue.name ?? me.name)) : ''; ($('name') as HTMLButtonElement).disabled = live && (!menu || own)
-  const offer = tv?.state === 'ready' && !on && !link?.gone; $('cast').hidden = !offer; $('or').hidden = !(offer || tv?.lost && !on); $('mini').hidden = offer || !on || live && !menu || !tv || tv.state === 'off' || tv.state === 'none'
+  const offer = tv?.state === 'ready' && !on && !link?.gone; $('cast').hidden = !offer; $('or').hidden = !(offer || tv?.lost && !on); $('mini').hidden = offer || !on && !(waiting && tv!.state === 'on') /* the wrong TV can be stopped while it loads */ || live && !menu || !tv || tv.state === 'off' || tv.state === 'none'
   $('or').textContent = !offer ? 'To play on a TV with Google Cast, put this phone on the TV’s Wi-Fi'  : games > 1 ? `Or join in: ${games === 2 ? 'two' : games} games are on. Scan the sheet on the screen you want` : bad ? 'Or scan the sheet again: that link is not complete' : 'Or open this page on a computer or TV, then point your camera at the sheet it shows'
   $('hand').toggleAttribute('hidden', !on && (!waiting || stuck())); $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
   if (offer) { const [b, t] = { '': ['Play on your TV', 'Tap the button, then pick the TV'], cancel: ['No TV picked', 'Tap the button to try again'], fail: ['The TV didn’t start', 'Check that it’s on and on this Wi-Fi, then try again'], ended: ['The TV has stopped', 'Tap the button to start the game again'], stop: ['Stopped', 'Tap the button to play on a TV again'], old: ['Try another TV', 'Tap the button, then pick one'] }[tv!.why]; set(b, t) }

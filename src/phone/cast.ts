@@ -5,8 +5,8 @@ const FRESH = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFr
 /** the same test Google's script makes, so that it isn't loaded for nothing */
 export const could = () => /Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && 'presentation' in navigator
 
-/** ?hold on this page goes along to the TV: see film() in tv/cast.ts */
-export const HOLD = new URLSearchParams(location.search).has('hold')
+/** ?hold and ?fps on this page go along to the TV: see film() in tv/cast.ts and tv/readout.ts */
+export const ALONG = ['hold', 'fps'].filter(k => new URLSearchParams(location.search).has(k)).map(k => '&' + k).join('')
 
 /** which cast this phone sent to our page, and to which room, so that it finds the way back */
 const sentTo = (id: string, room?: string) => { try { if (room) localStorage.setItem('fs-via', id + ' ' + room); const [i, r] = (localStorage.getItem('fs-via') ?? '').split(' '); return i === id && ROOM.test(r) ? r : '' } catch { return '' } }
@@ -47,7 +47,7 @@ export class Caster {
   /** sends DashCast to our page. A TV that this phone sent there before is still in the room it had then: another phone's may not be, and then it can only be stopped and started again. */
   private lead(s: any) {
     const id = s.getSessionId(), room = sentTo(id) || this.room(); this.sent = true; this.over = this.came = false; sentTo(id, room); this.met(room)
-    const u = new URL(location.pathname, location.href); u.search = `?cast&room=${room}${HOLD ? '&hold' : ''}`; let tries = 0
+    const u = new URL(location.pathname, location.href); u.search = `?cast&room=${room}${ALONG}`; let tries = 0
     const go = () => { if (this.there || tries++ > 10 || this.ctx.getCurrentSession() !== s) return; Promise.resolve(s.sendMessage(VIA, { url: u.href, force: true, reload: false, reload_time: 0 })).catch(() => setTimeout(go, 1000)) }; go()
   }
   /** says it again until the TV answers: its page may still be loading */
