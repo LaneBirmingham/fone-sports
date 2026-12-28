@@ -27,10 +27,13 @@ import (
 
 // Everyone in one home is one visitor, so these leave room for a big screen or two with every place taken.
 const (
-	perSecond, atOnce        = 40.0, 400.0 // requests
-	joinsPerSecond, joinsMax = 5.0, 60.0   // connections opened, which also makes trying out room codes hopeless
-	maxOpen, maxAll          = 40, 1000    // connections at the same time: one visitor's, and everyone's
-	maxKept                  = 100 << 20   // recorded in a day
+	perSecond, atOnce        = 40.0, 400.0       // requests
+	joinsPerSecond, joinsMax = 5.0, 60.0         // connections opened, which also makes trying out room codes hopeless
+	maxOpen, maxAll          = 40, 1000          // connections at the same time: one visitor's, and everyone's
+	maxKept                  = 100 << 20         // recorded in a day
+	maxPiece                 = 1 << 20           // one piece of a recording: they come every second or so, and are far smaller
+	maxHeld, maxHeldAll      = 4 << 20, 32 << 20 // pieces on their way in at the same time, which sit in memory until they are complete
+	crowd                    = 20000             // more visitors than this are forgotten as soon as that lets them off nothing
 )
 
 type bucket struct{ left, rate, max float64 }
@@ -48,7 +51,7 @@ type visitor struct {
 	asks, joins   bucket
 	asked, joined time.Time
 	open          int
-	kept          int64
+	kept, held    int64
 	since         time.Time
 }
 
@@ -57,6 +60,8 @@ type guard struct {
 	mu      sync.Mutex
 	all     map[netip.Prefix]*visitor
 	open    int
+	held    int64
+	host    string // where the page is, for browsers that don't take 'self' to mean WebSockets too
 	swept   time.Time
 	warned  sync.Once
 }
@@ -121,10 +126,12 @@ func key(a netip.Addr) netip.Prefix {
 }
 
 func (g *guard) visitor(k netip.Prefix, t time.Time) *visitor {
-	if t.Sub(g.swept) > time.Minute {
+	full := len(g.all) > crowd
+	if t.Sub(g.swept) > time.Minute || full && t.Sub(g.swept) > time.Second {
 		g.swept = t
 		for k, v := range g.all {
-			if v.open == 0 && t.Sub(v.asked) > 10*time.Minute && (v.kept == 0 || t.Sub(v.since) > 24*time.Hour) {
+			quiet := t.Sub(v.asked)
+			if v.open == 0 && v.held == 0 && (full && quiet > 15*time.Second || quiet > 10*time.Minute && (v.kept == 0 || t.Sub(v.since) > 24*time.Hour)) {
 				delete(g.all, k)
 			}
 		}
@@ -165,13 +172,23 @@ func (g *guard) let(r *http.Request, k netip.Prefix) (done func(), code int) {
 		if r.ContentLength < 0 {
 			return nil, 411
 		}
+		n := r.ContentLength
+		if n > maxPiece {
+			return nil, 413
+		}
 		if t.Sub(v.since) > 24*time.Hour {
 			v.kept, v.since = 0, t
 		}
-		if v.kept+r.ContentLength > maxKept {
+		if v.kept+n > maxKept || v.held+n > maxHeld {
 			return nil, 429
 		}
-		v.kept += r.ContentLength
+		if g.held+n > maxHeldAll {
+			return nil, 503
+		}
+		v.kept += n
+		v.held += n
+		g.held += n
+		return func() { g.mu.Lock(); v.held -= n; g.held -= n; g.mu.Unlock() }, 0
 	}
 	return func() {}, 0
 }
@@ -182,16 +199,21 @@ var chromeRe = regexp.MustCompile(`Chrome/(\d+)`)
 
 // policy lets the page run its own code and Google Cast's, and nothing else. The physics is WebAssembly, for which
 // browsers before Chrome 97, as TVs have them, only know the wider permission. The receiver talks to the TV itself on port 8008.
-func policy(agent string) string {
+// Safari before 15.4 doesn't take 'self' to mean the page's own WebSocket, so that is named as well.
+func policy(agent, host string) string {
 	wasm := "'wasm-unsafe-eval'"
 	if m := chromeRe.FindStringSubmatch(agent); m != nil {
 		if n, _ := strconv.Atoi(m[1]); n < 97 {
 			wasm = "'unsafe-eval'"
 		}
 	}
+	own := ""
+	if host != "" {
+		own = " wss://" + host
+	}
 	return "default-src 'self'; script-src 'self' " + wasm + " https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://www.gstatic.com; " +
 		"img-src 'self' data: blob: https://www.gstatic.com; font-src 'self' data:; media-src 'self' data: blob:; " +
-		"connect-src 'self' data: https://www.gstatic.com ws://localhost:8008; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"connect-src 'self'" + own + " data: https://www.gstatic.com ws://localhost:8008; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 func (g *guard) wrap(next http.Handler) http.Handler {
@@ -200,7 +222,7 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		h.Set("Content-Security-Policy", policy(r.UserAgent()))
+		h.Set("Content-Security-Policy", policy(r.UserAgent(), g.host))
 		h.Set("Cache-Control", "no-store")
 		a, via := g.from(r)
 		done, code := g.let(r, key(a))

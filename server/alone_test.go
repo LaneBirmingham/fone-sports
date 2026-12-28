@@ -172,7 +172,7 @@ func TestPageHeaders(t *testing.T) {
 			t.Error("missing from the policy:", w)
 		}
 	}
-	if !strings.Contains(policy("Mozilla/5.0 Chrome/90.0.4430.0 Safari/537.36 CrKey/1.56"), " 'unsafe-eval' ") || strings.Contains(policy("Chrome/140.0.0.0"), " 'unsafe-eval'") {
+	if !strings.Contains(policy("Mozilla/5.0 Chrome/90.0.4430.0 Safari/537.36 CrKey/1.56", ""), " 'unsafe-eval' ") || strings.Contains(policy("Chrome/140.0.0.0", ""), " 'unsafe-eval'") {
 		t.Error("only old browsers need the wider permission")
 	}
 	r, b = ask(t, "GET", s.URL+"/assets/tv-abc.js", "", map[string]string{"Accept-Encoding": "br, gzip;q=0.8"})
@@ -288,5 +288,62 @@ func TestRestartIsAnnounced(t *testing.T) {
 	defer done()
 	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusServiceRestart {
 		t.Fatal(err)
+	}
+}
+
+func TestPiecesOnTheirWayIn(t *testing.T) {
+	g := &guard{all: map[netip.Prefix]*visitor{}}
+	post := func(n int64) *http.Request {
+		r := httptest.NewRequest("POST", "/api/rec?room=ABCD", nil)
+		r.ContentLength = n
+		return r
+	}
+	who := func(i int) netip.Prefix { return key(netip.AddrFrom4([4]byte{203, 0, byte(i >> 8), byte(i)})) }
+	if _, code := g.let(post(maxPiece+1), who(0)); code != 413 || g.all[who(0)].kept != 0 {
+		t.Fatal("a piece that is too big should be refused, and not counted", code)
+	}
+	var ends []func()
+	for range maxHeld / maxPiece {
+		done, code := g.let(post(maxPiece), who(1))
+		if done == nil {
+			t.Fatal("refused too early", code)
+		}
+		ends = append(ends, done)
+	}
+	if _, code := g.let(post(maxPiece), who(1)); code != 429 {
+		t.Fatal("one visitor may not fill the memory", code)
+	}
+	for i := 2; len(ends) < maxHeldAll/maxPiece; i++ {
+		done, code := g.let(post(maxPiece), who(i))
+		if done == nil {
+			t.Fatal("refused too early", code)
+		}
+		ends = append(ends, done)
+	}
+	if _, code := g.let(post(maxPiece), who(900)); code != 503 {
+		t.Fatal("nor may many together", code)
+	}
+	for _, end := range ends {
+		end()
+	}
+	if done, code := g.let(post(maxPiece), who(1)); done == nil || g.held != maxPiece {
+		t.Fatal("what is done should count no longer", code, g.held)
+	}
+}
+
+func TestACrowdIsForgotten(t *testing.T) {
+	g, t0 := &guard{all: map[netip.Prefix]*visitor{}}, time.Now()
+	for i := range 3 * crowd { // a thousand new ones a second
+		at := t0.Add(time.Duration(i) * time.Millisecond)
+		g.visitor(netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 32), at).asked = at
+	}
+	if len(g.all) > crowd+1500 {
+		t.Fatal("strangers fill the memory:", len(g.all))
+	}
+}
+
+func TestPolicyNamesTheSocket(t *testing.T) {
+	if p := policy("", "play.example.test"); !strings.Contains(p, "connect-src 'self' wss://play.example.test data:") {
+		t.Fatal(p)
 	}
 }

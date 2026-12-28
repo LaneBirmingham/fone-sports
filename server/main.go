@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -450,7 +451,7 @@ func (rc *recorder) post(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad room", 400)
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPiece))
 	if err != nil || !json.Valid(b) {
 		http.Error(w, "bad body", 400)
 		return
@@ -575,6 +576,9 @@ func main() {
 			log.Fatal(err)
 		}
 		g := &guard{trusted: trusted, all: map[netip.Prefix]*visitor{}}
+		if u, err := url.Parse(public); err == nil && u.Scheme == "https" && !strings.ContainsAny(u.Host, "; ,'") {
+			g.host = u.Host
+		}
 		srv.Handler, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout, srv.MaxHeaderBytes = g.wrap(h.routes(rec, public, web)), 30*time.Second, 5*time.Minute, 2*time.Minute, 16<<10
 		if rec != nil { // also when nobody plays
 			go func() {
