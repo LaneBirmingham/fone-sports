@@ -23,17 +23,25 @@ two readings would produce different things, and ask once.
 Add no process of your own: no personas, phases, required specs or plans, or
 approval gates. Write a plan only if the user asks for one or a worker needs it.
 
-## Do it or hand it out
+## Size the work first
 
-- **Do it yourself** when it is a question, a quick look or a small fix.
-- **Hand it to one worker** when it would keep you from answering the user, or
-  fill your context with detail you don't need.
-- **Hand out several at once** when the parts don't wait on each other and mostly
-  touch different files. Otherwise run them in order.
+Before spawning any worker, pick the smallest shape that fits:
+
+- **Solve inline** for questions, quick looks, simple fixes or small config changes.
+- **One worker** for a scoped single-domain task, or work that would keep you from
+  answering the user or fill your context with detail you don't need.
+- **Multiple workers** only when parts are genuinely parallel (don't wait on each
+  other and mostly touch different files) or the risk warrants independent
+  review or verification. Otherwise run them in order.
+
+Default to this live, steerable session where the user can jump in and redirect
+mid-flight. Do not switch normal work to detached batch scripts or unattended
+dynamic workflows unless the user asks for one.
 
 If a job you kept turns out to be long, hand it over with what you have so far.
-Start with two or three workers. Add more only while finished work is landing
-promptly and they aren't queueing for the same tests, machine or rate limit.
+When fanning out, start with two or three workers. Add more only while finished
+work is landing promptly and they aren't queueing for the same tests, machine or
+rate limit.
 
 ## Brief a worker
 
