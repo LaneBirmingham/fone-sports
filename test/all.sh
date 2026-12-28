@@ -9,6 +9,6 @@ batch "node test/detect.mjs" "node test/tennis.mjs" "node test/club.mjs" "node t
 batch "node test/howto.mjs cricket 2" "node test/e2e.mjs check" "node test/e2e.mjs golf" "node test/e2e.mjs cricket" "node test/e2e.mjs bowling" "node test/e2e.mjs tennis" "node test/replay.mjs" "node test/link.mjs"
 batch "node test/options.mjs guides" "node test/options.mjs turns" "node test/options.mjs gone" "node test/howto.mjs tennis 1" "node test/split.mjs bowling 2 60000 end" "node test/split.mjs tennis 3 20000" "node test/split.mjs bowling 4 30000"
 batch "node test/minutes.mjs idle keys" "node test/minutes.mjs asleep" "node test/minutes.mjs away" "node test/minutes.mjs down" "node test/minutes.mjs small" "node test/minutes.mjs full links" "node test/minutes.mjs leave hints"
-batch "node test/cast.mjs flow" "node test/cast.mjs fail" "node test/cast.mjs quiet" "node test/cast.mjs empty" "node test/cast.mjs via" "node test/alone.mjs"
+batch "node test/cast.mjs flow" "node test/cast.mjs fail" "node test/cast.mjs quiet" "node test/cast.mjs empty" "node test/cast.mjs via" "node test/alone.mjs" "node test/flat.mjs"
 batch "node test/ends.mjs 4" "node test/tennisshots.mjs 2 idle" "node test/howto.mjs crokinole 2" "node test/e2e.mjs crokinole" "node test/options.mjs crokinole" "node test/howto.mjs golf 2" "node test/options.mjs golf" "node test/split.mjs golf 2 60000 end" "node test/split.mjs golf 3 30000"
 [ $bad = 0 ] && echo "all passed"; exit $bad
