@@ -12,18 +12,21 @@ export class Detector {
   /** this player's usual top speed, deg/s */
   ref = 1000
   private peaks: number[] = []; private dir: Vec = [0, 0, 0]
+  /** a movement like a swing but too small to count has just ended: when it was fastest, else 0 */ weak = 0; private low = 0; private tLow = 0
   private live = false; private peak = 0; private tFire = -1e9; private tPeak = 0; private at: Vec = [0, 0, 0]; private prev = 0
   get on() { return Math.min(620, Math.max(400, this.ref * .45)) }
 
   /** t ms, gyro deg/s, |acceleration without gravity| m/s². held: a thumb is on the screen */
   push(t: number, g: Vec, a: number, held = true): SwingEvent | null {
     const m = len(g), was = this.prev; this.prev = m
+    this.weak = 0
     if (!this.live) {
+      if (held && m > this.low) { this.low = m; this.tLow = t } else if (m < this.low * .6) { if (this.low > 220) this.weak = this.tLow; this.low = 0 }
       // Without a thumb down nothing is consumed, so a stray wave can't swallow the real swing after it.
       if (!held || m < this.on || m <= was || a < 14 || t - this.tFire < 380) return null
       const along = (g[0] * this.dir[0] + g[1] * this.dir[1] + g[2] * this.dir[2]) / (m * (len(this.dir) || 1))
       if (this.peaks.length > 0 && along < -.45 && m < this.ref * .7) return null // a big backswing
-      this.live = true; this.tFire = t; this.peak = m; this.tPeak = t; this.at = g
+      this.live = true; this.low = 0; this.tFire = t; this.peak = m; this.tPeak = t; this.at = g
       return { type: 'swing', t, w: m }
     }
     if (m > this.peak) { this.peak = m; this.tPeak = t; this.at = g }
