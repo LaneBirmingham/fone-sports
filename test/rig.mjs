@@ -5,6 +5,7 @@ const cache = os.homedir() + '/Library/Caches/ms-playwright', CR = process.env.C
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
 export const browser = () => chromium.launch({ executablePath: CR, args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 export async function rig({ port, out, phones: n = 1, quick = true, w = 1600, h = 900, base, room = 'TEST', noRTC = [] }) {
+  port = +port + +(process.env.PORT_SHIFT ?? 0) // so that several checkouts can test at once
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); const U = base ?? `http://localhost:${port}/`, srv = base ? { kill() {} } : spawn('bin/relay', { env: { ...process.env, HOME_TEST: '1', PORT: port, HOST: '127.0.0.1', WEB_ROOT: 'dist', DATA_DIR: out }, stdio: 'inherit' })
   process.on('exit', () => srv.kill()) // a failed check must not leave its server running
   const b = await browser(), errs = []
