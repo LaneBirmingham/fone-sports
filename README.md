@@ -15,6 +15,10 @@ npm ci
 
 `play.sh` keeps each game's swings and touches in `recordings/` on your machine, to tune the feel from. Hosted another way, the server records when `DATA_DIR` is set; `RECORD=0` turns that off.
 
+## On a TV
+
+Open the page with `?cast` when a TV device draws the game itself. It starts simpler (720 lines, 30 pictures a second, kept shadows, less grass), finds out within seconds what the device can do, and lets people take turns where a split screen would be too much. `?fps` shows the frame rate, the level and what holds it back; the same goes into the recording once a minute.
+
 ## Test it
 
 ```sh
@@ -27,7 +31,7 @@ npm run build && npm test      # about six minutes
 - `src/phone/` reads the phone's motion and touch, `src/link.ts` carries it (WebRTC, or a WebSocket when that fails).
 - `src/detect.ts` and `src/flick.ts` turn motion into swings and flicks.
 - `src/sports/` holds each game's rules, with no graphics, so tests run them directly.
-- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files.
+- `src/tv/` draws it all with three.js. Everything is built in code; there are no model files. `level.ts` decides how good a picture the machine can manage, from what `clock.ts` measures.
 - `server/` is a small Go relay that introduces phones to the screen.
 
 ## Licence

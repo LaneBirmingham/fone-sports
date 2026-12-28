@@ -1,7 +1,8 @@
 // The board, up on milk crates on the lawn. The rules work in inches with the middle at 0, 0; at() says where that is in the yard.
 import * as T from 'three'
 import { Batch, box, cyl, sph, type P3 } from './build'
-import { Blobs } from './yardfx'
+import { Blobs, joined } from './yardfx'
+import { CAST, LOW } from './fx'
 import { DISC, EDGE, HOLE, IN10, IN15, LINE, PEG, PEGS, RIM } from '../sports/crokinole-rules'
 
 export const K = .058, TOP = .64, CZ = -1.5, SEAT = 1.48, SIT = .36, THICK = .026, SHELF = 15.98
@@ -13,7 +14,7 @@ const CRATE = ['#2f6fb0', '#d5482f', '#2f8a56', '#e2a21f']
 
 /** painted by hand, one wet weekend */
 function face() {
-  const S = 1536, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!, u = S / 2 / EDGE, INK = '#3f2718'; x.translate(S / 2, S / 2)
+  const S = CAST || LOW ? 1024 : 1536, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!, u = S / 2 / EDGE, INK = '#3f2718'; x.translate(S / 2, S / 2)
   const disc = (r: number, f: string) => { x.fillStyle = f; x.beginPath(); x.arc(0, 0, r * u, 0, 7); x.fill() }; disc(EDGE + .3, '#b9773f'); disc(LINE, '#e5b06a'); disc(IN10, '#f1cd8e'); disc(IN15, '#fae6b8')
   let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647; x.lineCap = 'round'; for (let i = 0; i < 300; i++) { const y = (rnd() - .5) * S, w = 1 + rnd() * 3; x.strokeStyle = rnd() > .5 ? '#8a4f2210' : '#fff3d012'; x.lineWidth = w; x.beginPath(); const a = (rnd() - .5) * S; x.moveTo(a, y); x.bezierCurveTo(a + 150, y + (rnd() - .5) * 14, a + 320, y + (rnd() - .5) * 14, a + 300 + rnd() * 420, y + (rnd() - .5) * 10); x.stroke() }
   x.strokeStyle = INK; for (const [r, w] of [[LINE, .15], [IN10, .13], [IN15, .13]]) { x.lineWidth = w * u; x.beginPath(); x.arc(0, 0, r * u, 0, 7); x.stroke() } x.lineWidth = .13 * u; for (let i = 0; i < 4; i++) { const a = (i + .5) * Math.PI / 2; x.beginPath(); x.moveTo(Math.sin(a) * IN10 * u, Math.cos(a) * IN10 * u); x.lineTo(Math.sin(a) * LINE * u, Math.cos(a) * LINE * u); x.stroke() }
@@ -47,10 +48,11 @@ export function discShape() {
 export class Hand {
   g = new T.Group(); private a = new T.Group(); private b = new T.Group(); private skin = new T.MeshLambertMaterial(); private shirt = new T.MeshLambertMaterial()
   constructor(scene: T.Scene) {
-    const add = (g: T.BufferGeometry, p: P3, par: T.Object3D = this.g, m: T.Material = this.skin, r: P3 = [0, 0, 0]) => { const o = new T.Mesh(g, m); o.position.set(...p); o.rotation.set(...r); o.castShadow = true; par.add(o); return o }, cap = (r: number, l: number) => new T.CapsuleGeometry(r, l, 4, 10).rotateX(Math.PI / 2).translate(0, 0, -l / 2)
+    const palm: T.BufferGeometry[] = [], sleeve: T.BufferGeometry[] = [], mesh = (g: T.BufferGeometry[], par: T.Object3D, m: T.Material = this.skin) => { const o = new T.Mesh(joined(g), m); o.castShadow = true; par.add(o) }
+    const add = (g: T.BufferGeometry, p: P3, to = palm, r: P3 = [0, 0, 0]) => { const n = g.index ? g.toNonIndexed() : g; to.push(n.applyMatrix4(new T.Matrix4().makeRotationFromEuler(new T.Euler(...r)).setPosition(...p))) }, cap = (r: number, l: number) => new T.CapsuleGeometry(r, l, 4, 10).rotateX(Math.PI / 2).translate(0, 0, -l / 2)
     // forward is -z, and 0 is where the knuckle of the pointing finger is
-    add(sph(1, 3).scale(.058, .036, .068), [.03, -.004, .062]); for (const [x, z, y] of [[.034, -.002, -.02], [.062, .01, -.022], [.084, .028, -.024]]) add(sph(.0205, 2).scale(1, 1.25, 1.35), [x, y, z]); add(cap(.0185, .05), [-.024, -.026, .05], this.g, this.skin, [-.35, -.25, 0]); add(cyl(.034, .044, .3, 12).rotateX(Math.PI / 2 - .32), [.034, .05, .25]); add(cyl(.07, .078, .3, 12).rotateX(Math.PI / 2 - .32), [.036, .132, .5], this.g, this.shirt); add(cyl(.074, .074, .03, 12).rotateX(Math.PI / 2 - .32), [.035, .086, .36], this.g, this.shirt)
-    add(cap(.0185, .062), [0, 0, 0], this.a); this.b.position.z = -.062; add(cap(.0165, .048), [0, 0, 0], this.b); this.a.add(this.b); this.g.add(this.a); this.g.scale.setScalar(1.12); this.g.visible = false; scene.add(this.g)
+    add(sph(1, 3).scale(.058, .036, .068), [.03, -.004, .062]); for (const [x, z, y] of [[.034, -.002, -.02], [.062, .01, -.022], [.084, .028, -.024]]) add(sph(.0205, 2).scale(1, 1.25, 1.35), [x, y, z]); add(cap(.0185, .05), [-.024, -.026, .05], palm, [-.35, -.25, 0]); add(cyl(.034, .044, .3, 12).rotateX(Math.PI / 2 - .32), [.034, .05, .25]); add(cyl(.07, .078, .3, 12).rotateX(Math.PI / 2 - .32), [.036, .132, .5], sleeve); add(cyl(.074, .074, .03, 12).rotateX(Math.PI / 2 - .32), [.035, .086, .36], sleeve); mesh(palm, this.g); mesh(sleeve, this.g, this.shirt)
+    mesh([cap(.0185, .062)], this.a); this.b.position.z = -.062; mesh([cap(.0165, .048)], this.b); this.a.add(this.b); this.g.add(this.a); this.g.scale.setScalar(1.12); this.g.visible = false; this.g.userData.live = true; scene.add(this.g)
   }
   wear(skin: string, shirt: string) { this.skin.color.set(skin); this.shirt.color.set(shirt) }
   /** p is the middle of the disc, dir the way it will go. out: 0 bent, 1 flicked. back: how far the hand has pulled away. cock: drawn back a touch, ready to let go. */

@@ -1,6 +1,7 @@
 import { SWAP, Tennis, WINDOW, type Body, type Side, type TennisEvent } from '../sports/tennis-rules'
 import { Quaternion } from 'three'
 import { sfx } from '../sound'
+import { CAST } from './fx'
 import { clamp, ease, lerp, type P3 } from './build'
 import { POSE, LOCALS, Person, lookOf, bob, clap, clip, forehand, jump, pump, serving, tweak, type Face, type Pose } from './person'
 import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo } from './sport'
@@ -23,6 +24,7 @@ export class TennisView implements Sport {
   /** whose part of the screen a side of the net plays in */
   private half(s: Side) { return this.two && s < 0 ? 1 : 0 }
   get over() { return this.G.phase === 'over' }
+  get calm() { const G = this.G; return G.phase !== 'rally' && !(G.phase === 'serve' && G.tossAt) }
   actor(phone: string) { return this.x.people.find(p => p.phone === phone)?.id ?? null }
   swing(id: string, T: number, n: number, t: number) { this.G.swing(id, T, n, t) }
   confirm(id: string, n: number, T: number, power: number, rise: number) { this.G.confirm(id, n, T, power, rise) }
@@ -78,7 +80,7 @@ export class TennisView implements Sport {
       p.set({ x: b.x, z: b.z, yaw, pose, dt, snap, live, act, carry, look, face: F, hit }); if (act.startsWith('hit') && u < 130) S.streak(p.tip(.3), p.tip(.7))
     }
     for (const id of G.bench) { const b = x.body(id), o = this.off?.id === id ? this.off : null, k = o ? ease(clamp((t - o.at) / 1300, 0, 1)) : 1, go = k < 1; b.show(true); b.hold('racket'); b.set({ x: lerp(o?.x ?? 5.5, 5.5, k), z: lerp(o?.z ?? 1, 1, k), yaw: go ? 1.4 : -1.4, pose: go ? bob(POSE.ready, t) : t - this.pointT < 1200 && this.won > 0 ? clap(t) : bob(POSE.hips, t), dt, act: go ? 'off' : 'bench', look: go ? null : bl }) }
-    const used = new Set(this.bodies.values()); for (let i = 0; i < 4; i++) { const l = x.local(i), on = used.has(l); if (on) continue; const watch = i === 0 || i === 1; l.show(watch); if (watch) { const px = i ? 5.6 : -5.6, w = t - this.pointT < 1200; l.hold('none'); l.set({ x: px, z: i ? -1.4 : -2, yaw: px > 0 ? -1.2 : 1.2, pose: w ? clap(t + i * 60) : bob(i ? POSE.hips : POSE.rest, t + i * 300), dt, act: w ? 'yay' : 'idle', snap: w, face: w ? 'smile' : 'calm', look: bl }) } }
+    const used = new Set(this.bodies.values()); for (let i = 0; i < 4; i++) { const l = x.local(i), on = used.has(l); if (on) continue; const watch = (i === 0 || i === 1) && !(CAST && this.two) /* two halves are enough for a TV to draw */; l.show(watch); if (watch) { const px = i ? 5.6 : -5.6, w = t - this.pointT < 1200; l.hold('none'); l.set({ x: px, z: i ? -1.4 : -2, yaw: px > 0 ? -1.2 : 1.2, pose: w ? clap(t + i * 60) : bob(i ? POSE.hips : POSE.rest, t + i * 300), dt, act: w ? 'yay' : 'idle', snap: w, face: w ? 'smile' : 'calm', look: bl }) } }
     const b = bl; S.ball(b, 'tennis', G.phase !== 'serve')
     // ---- when it counts: a circle that goes green at the top of the toss, and a strip of court for the ball to land in
     const c = G.contacts.find(c => c.b.owner && !c.out && t < c.t + WINDOW.late * c.w), on = x.guides, sv = G.server; S.guideIn = this.two ? this.half(G.phase === 'serve' ? sv.side : c?.b.side ?? 1) : -1

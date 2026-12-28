@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { V, UP, M, sph, clamp, type P3 } from './build'
 import { makeYard } from './yard'
-import { LOW } from './fx'
+import { CAST, LOW } from './fx'
+import { Clock } from './clock'
+import { HOME, Level } from './level'
 import { Spring } from './motion'
 import { blobs, joined, wind } from './yardfx'
 
@@ -34,42 +36,58 @@ class Shot {
 /** Camera, light, the ball and every bit of dust, splash and confetti. */
 export class Stage {
   scene = new T.Scene(); views = [new Shot()]; yard: ReturnType<typeof makeYard>
-  private r: T.WebGLRenderer; private slow = 0; private ratio = 1; private ms: number[] = []
+  private r: T.WebGLRenderer; private sun: T.DirectionalLight; clock: Clock
+  /** how good a picture it draws, and how often */ level: Level; /** a change of level wouldn't be noticed now */ calm = true; /** keep the level where it is */ hold = false; /** told of every change of level */ changed: ((why: string) => void) | null = null
   private ribbon = new Ribbon('#fff3cf', 26, 260); private arc = new Ribbon('#fff6df', 14, 130); private flash: T.Mesh; private flashT = 0; private wave: T.Mesh; private puffs: Bit[] = []; private smoke: T.InstancedMesh; private lastBall: P3 | null = null; private bs = { squash: 0, vx: 0, vy: 0, vz: 0 }; private balls: Record<'tennis' | 'tape', T.Group>; private rings: T.Mesh[] = []; private bits: Bit[] = []; private cloud: T.InstancedMesh; private o = new T.Object3D(); private spin = 0
   constructor(private el: HTMLElement) {
     const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; el.append(r.domElement)
-    const sun = new T.DirectionalLight('#ffc27e', 4.6), c = sun.shadow.camera; sun.position.set(-15.5, 11, 12); sun.target.position.set(0, 0, -2.5); sun.castShadow = true; sun.shadow.mapSize.setScalar(LOW ? 1024 : 3072); c.left = -19; c.right = 19; c.top = 15; c.bottom = -13; c.near = 1; c.far = 60; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 3
-    this.scene.add(sun, sun.target, new T.HemisphereLight('#b4ccff', '#cfae78', 2.1)); this.yard = makeYard(this.scene)
-    const ball = (c: string, tape?: string) => { const g = new T.Group(), m = new T.Mesh(sph(.115, 2), new T.MeshStandardMaterial({ color: c, roughness: .8, emissive: c, emissiveIntensity: .28 })); m.castShadow = true; g.add(m); if (tape) { const t = new T.Mesh(new T.SphereGeometry(.119, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(tape)); g.add(t) } g.visible = false; this.scene.add(g); return g }
+    const sun = new T.DirectionalLight('#ffc27e', 4.6), c = sun.shadow.camera; sun.position.set(-15.5, 11, 12); sun.target.position.set(0, 0, -2.5); sun.castShadow = true; c.left = -19; c.right = 19; c.top = 15; c.bottom = -13; c.near = 1; c.far = 60; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 3
+    this.sun = sun; this.scene.add(sun, sun.target, new T.HemisphereLight('#b4ccff', '#cfae78', 2.1)); this.yard = makeYard(this.scene)
+    const ball = (c: string, tape?: string) => { const g = new T.Group(), m = new T.Mesh(sph(.115, 2), new T.MeshStandardMaterial({ color: c, roughness: .8, emissive: c, emissiveIntensity: .28 })); m.castShadow = true; g.add(m); if (tape) { const t = new T.Mesh(new T.SphereGeometry(.119, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(tape)); g.add(t) } g.visible = false; g.userData.live = true; this.scene.add(g); return g }
     this.balls = { tennis: ball('#e3ee4a'), tape: ball('#e8f03c', '#d5382c') }
     this.cloud = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 1 }), 420); this.cloud.frustumCulled = false; this.cloud.count = 0; this.cloud.setColorAt(0, new T.Color()); this.scene.add(this.cloud)
     const glow = () => new T.MeshBasicMaterial({ color: '#fff', transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }); for (const g of [new T.CircleGeometry(.9, 48), new T.RingGeometry(.9, 1, 48)]) { const m = new T.Mesh(g, glow()); m.renderOrder = 9; m.visible = false; this.scene.add(m); this.rings.push(m) }
     { // the hit zone: lies along the pitch with the incoming ball at its far end, and says which way early and late go
       const tri = (x: number, z: number, d: number) => { const s = new T.Shape(); s.moveTo(d * .3, 0); s.lineTo(-d * .14, .22); s.lineTo(-d * .14, -.22); return new T.ShapeGeometry(s).rotateX(-Math.PI / 2).translate(x, .012, z) }
-      const mat = () => { const m = glow(); m.depthTest = true; m.side = T.DoubleSide; return m }, flat = (w: number, h: number, x = 0, z = 0) => new T.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(x, 0, z)
+      const mat = () => { const m = glow(); m.depthTest = true; m.side = T.DoubleSide; m.forceSinglePass = true; return m }, flat = (w: number, h: number, x = 0, z = 0) => new T.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(x, 0, z)
       for (const g of [flat(1, 1), joined([flat(.05, 1, -.475), flat(.05, 1, .475), flat(1, .03, 0, -.485), flat(1, .03, 0, .485)])]) this.zoneG.add(new T.Mesh(g, mat())); for (const [z, d] of [[-.5, -1], [.5, 1]]) { const m = new T.Mesh(tri(0, 0, d), mat()); m.userData.end = z; this.zoneG.add(m) }
       for (const m of this.zoneG.children) m.renderOrder = 2; this.zoneG.visible = false; this.scene.add(this.zoneG); this.halo = [new T.CircleGeometry(.8, 40), new T.RingGeometry(.8, 1, 40)].map(g => { const m = new T.Mesh(g, glow()); m.renderOrder = 9; m.visible = false; this.scene.add(m); return m })
     }
     this.scene.add(blobs.mesh); this.scene.add(this.ribbon.mesh, this.arc.mesh)
     { const s = new T.Shape(); for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, q = i % 2 ? .34 : i % 4 ? .78 : 1; i ? s.lineTo(Math.cos(a) * q, Math.sin(a) * q) : s.moveTo(q, 0) } this.flash = new T.Mesh(new T.ShapeGeometry(s), new T.MeshBasicMaterial({ color: '#fff6d8', transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); this.wave = new T.Mesh(new T.RingGeometry(.86, 1, 40), new T.MeshBasicMaterial({ color: '#fff1c4', transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); for (const m of [this.flash, this.wave]) { m.renderOrder = 8; m.visible = false; this.scene.add(m) } }
     this.smoke = new T.InstancedMesh(sph(1, 1), new T.MeshLambertMaterial({ transparent: true, opacity: .8, depthWrite: false }), 90); this.smoke.frustumCulled = false; this.smoke.count = 0; this.smoke.setColorAt(0, new T.Color()); this.scene.add(this.smoke)
-    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight; r.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.ratio); r.setSize(w, h); this.w = w; this.h = h; for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; size(); addEventListener('resize', size); this.resize = size; if (LOW) this.lite()
+    this.scene.matrixWorldAutoUpdate = false // done once a frame, not once a view
+    const dense = Math.min(devicePixelRatio, 1.5); this.clock = new Clock(r.getContext() as WebGL2RenderingContext); this.level = new Level(CAST, innerHeight * dense, LOW && !CAST ? HOME.slice(0, -1).map(s => ({ ...s, map: 1024, grass: 1 })) : undefined)
+    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = this.level.step.tall; r.setPixelRatio(k > 1 ? Math.min(dense, k / innerHeight) : dense * k); r.setSize(w, h); this.w = w; this.h = h; for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; this.resize = size; addEventListener('resize', size)
+    const use = this.yard.use; this.yard.use = (n, lanes) => { use(n, lanes); this.level.fresh(); this.fit(); this.cold = true }; this.dress()
   }
   private resize: () => void; private w = 1; private h = 1
   /** room for a card under the picture */
   room(on: boolean) { if (this.el.classList.contains('room') === on) return; this.el.classList.toggle('room', on); this.resize() }
   /** how many players' views to show: side by side, or four corners */
   split(n: number) { if (n === this.views.length) return; const four = n > 3; this.views = Array.from({ length: n }, (_, i) => { const v = this.views[i] ?? new Shot(); v.rect = four ? [i % 2 / 2, (i >> 1) / 2, .5, .5] : [i / n, 0, 1 / n, 1]; return v }); this.resize() }
-  private light = false
-  /** For a box that can't keep up, before touching sharpness: yard shadows are drawn once and kept, people keep only their soft patches, a third of the grass stays. */
-  lite() { if (this.light) return; this.light = true; this.r.shadowMap.autoUpdate = false; const use = this.yard.use; this.yard.use = n => { use(n); this.freeze() }; this.scene.traverse(o => { if (o.userData.blades) (o as T.InstancedMesh).count = Math.ceil((o as T.InstancedMesh).count * (LOW ? 1 : .35)) }); this.freeze() }
-  private freeze() { this.scene.traverse(o => { if (o.userData.live) o.traverse(m => m.castShadow = false) }); this.r.shadowMap.needsUpdate = true }
+  /** the picture as the level says: how sharp, how much grass, which shadows. Without everyone's own shadow the yard's are drawn once and kept, and people keep their soft patches. */
+  dress() { const l = this.level.step, sh = this.sun.shadow; if (sh.mapSize.x !== l.map) { sh.mapSize.setScalar(l.map); sh.map?.dispose(); sh.map = null } this.r.shadowMap.autoUpdate = l.sun > 1; this.resize(); this.fit() }
+  /** things that move throw no shadow of their own now, so they need a soft patch under them */ get soft() { return this.level.step.sun < 2 }
+  private shown = 0; private kids = 0; private cold = true
+  /** Builds every shader and has the graphics card draw one dot with each, so the first hit of a game doesn't wait for them. Done behind the fence or a menu, when something new is on. */
+  private warm(cam: T.PerspectiveCamera) {
+    this.cold = false; const R = this.r, off: T.Object3D[] = [], none: T.InstancedMesh[] = []; this.scene.traverse(o => { const m = o as T.InstancedMesh; if (!o.visible) { off.push(o); o.visible = true } if (m.isInstancedMesh && !m.count) { none.push(m); m.count = 1 } })
+    R.setScissorTest(true); R.setScissor(0, 0, 1, 1); R.setViewport(0, 0, this.w, this.h); this.scene.updateMatrixWorld(); R.render(this.scene, cam); for (const o of off) o.visible = false; for (const m of none) m.count = 0; R.shadowMap.needsUpdate = true
+  }
+  /** the same for whatever has turned up in the yard since */
+  private fit() {
+    const { sun, grass } = this.level.step; this.kids = this.scene.children.length; this.r.shadowMap.needsUpdate = true
+    const look = (o: T.Object3D, live: boolean) => { const d = o.userData; live ||= !!d.live; if (d.blades) { const m = o as T.InstancedMesh; m.count = Math.ceil((d.full ??= m.count) * grass) } if (live && (d.casts ??= o.castShadow)) o.castShadow = sun > 1; if (d.takes ??= o.receiveShadow) o.receiveShadow = sun > 0; for (const c of o.children) look(c, live) }; look(this.scene, false)
+  }
+  /** Called each time the screen is ready for a picture. False if this one is to be left out, for an even 30. */
+  due(t: number) { const L = this.level, C = this.clock, on = C.due(t, L.half || L.tv ? L.aim(C.sync) : 0); if (on) this.dt = clamp(C.gap, 4, 100); return on }
 
   /** how fast dust, streaks and sparks move: under 1 for a replay */ pace = 1
   /** go straight to where the cameras want to be */
   cut() { for (const v of this.views) v.cut() }
   /** nothing left hanging in the air */
-  tidy() { this.bits = []; this.puffs = []; this.flashT = 0; for (const v of this.views) v.kick = v.punch = 0; this.ribbon.fade(); this.arc.fade(); this.lastBall = null }
+  tidy() { this.bits = []; this.puffs = []; this.flashT = 0; for (const v of this.views) v.kick = v.punch = 0; this.ribbon.fade(); this.arc.fade(); this.lastBall = null; this.fit() }
   /** where the camera would like to be; ms is how lazily it gets there, 0 cuts */
   /** a swing leaves a streak: a is the grip end, b the tip */
   streak(a: P3, b: P3) { this.arc.push(a, b) }
@@ -82,7 +100,7 @@ export class Stage {
 
   ball(p: P3 | null, kind: BallKind = 'tennis', trail = true) {
     for (const k of ['tennis', 'tape'] as const) { this.balls[k].visible = !!p && k === kind; if (p) this.balls[k].position.set(...p) }
-    const L = this.lastBall; this.lastBall = p ? [...p] : null; if (p && L) { const b = this.bs, v = p[1] - L[1]; if (b.vy < -.02 && v > .005 && p[1] < .4) b.squash = Math.min(.55, -b.vy * 7); b.vx = p[0] - L[0]; b.vy = v; b.vz = p[2] - L[2] } if (p && trail) this.ribbon.push(p, p); else this.ribbon.fade()
+    const L = this.lastBall; this.lastBall = p ? [...p] : null; if (p && L) { const b = this.bs, k = 16.7 / this.dt, v = (p[1] - L[1]) * k; if (b.vy < -.02 && v > .005 && p[1] < .55) b.squash = Math.min(.55, -b.vy * 7); b.vx = (p[0] - L[0]) * k; b.vy = v; b.vz = (p[2] - L[2]) * k } /* metres in a 60th of a second */ if (p && trail) this.ribbon.push(p, p); else this.ribbon.fade()
     if (p) blobs.add(p[0], p[2], clamp(.15 + p[1] * .05, .15, .5), undefined, clamp(.95 - p[1] * .13, .22, .95), .035)
   }
   /** a disc that fills up as the moment comes and turns green while it's on. k runs 0 to 1 */
@@ -90,11 +108,11 @@ export class Stage {
     const [a, b] = this.rings; a.visible = b.visible = !!p; if (!p) return
     for (const m of this.rings) { m.position.set(...p); (m.material as T.MeshBasicMaterial).color.set(on ? GO : '#fff') } b.scale.setScalar(size * (on ? 1.12 : 1)); a.scale.setScalar(size * (on ? 1.12 : Math.max(.02, k))); (a.material as T.MeshBasicMaterial).opacity = on ? .6 : .34; (b.material as T.MeshBasicMaterial).opacity = on ? 1 : .75
   }
-  private zoneG = new T.Group(); private halo: T.Mesh[] = []; private lit = 0
+  private zoneG = new T.Group(); private halo: T.Mesh[] = []; private lit = 0; private dt = 16.7
   /** Where the ball is while a swing would meet it. from is the early end, to the late end; on while the ball is in it. The ball goes green too, since that's what everyone is looking at. soon: 0 to 1 as it gets close. */
   zone(from: P3 | null, to: P3 = [0, 0, 0], on = false, strength = 1, wide = 1.5, soon = 0) {
     const b = this.lastBall; this.halo.forEach((m, i) => { m.visible = !!from && !!b && soon > 0; if (!m.visible) return; m.position.set(...b!); m.scale.setScalar(on ? .36 : .27); const q = m.material as T.MeshBasicMaterial; q.color.set(on ? GO : '#fff'); q.opacity = i ? on ? 1 : .5 * soon : on ? .55 : 0 })
-    const G = this.zoneG; G.visible = !!from; if (!from) { this.lit = 0; return } const dx = to[0] - from[0], dz = to[2] - from[2], len = Math.max(.6, Math.hypot(dx, dz)); this.lit += ((on ? 1 : 0) - this.lit) * (on ? .5 : .2)
+    const G = this.zoneG; G.visible = !!from; if (!from) { this.lit = 0; return } const dx = to[0] - from[0], dz = to[2] - from[2], len = Math.max(.6, Math.hypot(dx, dz)); this.lit += ((on ? 1 : 0) - this.lit) * (1 - Math.exp(-this.dt / (on ? 24 : 75)))
     G.position.set((from[0] + to[0]) / 2, .045, (from[2] + to[2]) / 2); G.rotation.y = Math.atan2(dx, dz); const L = this.lit
     G.children.forEach((c, i) => { const m = c as T.Mesh, q = m.material as T.MeshBasicMaterial, e = m.userData.end; q.color.set(i < 2 ? GREEN : '#fff'); q.opacity = (i === 0 ? .2 + L * .45 : i === 1 ? .5 + L * .5 : .62 + L * .38) * strength; if (e) { m.position.set(e * (wide / 2 + .28), .01, e * len * .4); m.scale.setScalar(1.25) } else m.scale.set(wide, 1, len) })
   }
@@ -116,29 +134,30 @@ export class Stage {
     const s = dt / 1000
     this.spin += s * 14; for (const b of Object.values(this.balls)) b.rotation.set(this.spin, this.spin * .3, 0)
     { // the ball leans into its flight and flattens for a moment when it lands
-      const b = this.bs, sp = Math.hypot(b.vx, b.vy, b.vz) / Math.max(.004, s), st = 1 + clamp((sp - 6) * .018, 0, .3); b.squash *= Math.exp(-dt / 45); for (const g of Object.values(this.balls)) { const m = g.children[0].parent as T.Group; if (!m.visible) continue; const q = b.squash, d = V(b.vx, b.vy, b.vz); if (sp > 1) { const Q = new T.Quaternion().setFromUnitVectors(UP, d.normalize()); m.matrixAutoUpdate = false; m.matrix.compose(m.position, Q, V(1 / Math.sqrt(st) + q * .4, st - q * .62, 1 / Math.sqrt(st) + q * .4)).multiply(new T.Matrix4().makeRotationFromQuaternion(Q.clone().invert().multiply(m.quaternion))) } else m.matrixAutoUpdate = true }
+      const b = this.bs, sp = Math.hypot(b.vx, b.vy, b.vz) * 60 / this.pace, st = 1 + clamp((sp - 6) * .018, 0, .3); b.squash *= Math.exp(-dt / 45); for (const g of Object.values(this.balls)) { const m = g.children[0].parent as T.Group; if (!m.visible) continue; const q = b.squash, d = V(b.vx, b.vy, b.vz); if (sp > 1) { const Q = new T.Quaternion().setFromUnitVectors(UP, d.normalize()); m.matrixAutoUpdate = false; m.matrix.compose(m.position, Q, V(1 / Math.sqrt(st) + q * .4, st - q * .62, 1 / Math.sqrt(st) + q * .4)).multiply(new T.Matrix4().makeRotationFromQuaternion(Q.clone().invert().multiply(m.quaternion))) } else m.matrixAutoUpdate = true }
       this.ribbon.age(dt); this.arc.age(dt)
       this.flashT = Math.max(0, this.flashT - dt / this.pace * Math.max(.5, this.pace) / 190); const f = this.flashT; this.flash.visible = this.wave.visible = f > 0; if (f) { const z = this.flash.userData.s; this.flash.scale.setScalar(z * (f > .8 ? .6 + (1 - f) * 2.4 : .3 + f * .9)); (this.flash.material as T.MeshBasicMaterial).opacity = Math.min(1, f * 1.6); this.wave.scale.setScalar(z * (.5 + (1 - f) * 1.9)); (this.wave.material as T.MeshBasicMaterial).opacity = f * f * .8 }
     } blobs.flush()
-    this.puffs = this.puffs.filter(b => (b.life += dt) < b.max); this.puffs.forEach((b, i) => { b.v.multiplyScalar(Math.exp(-dt / 190)); b.p.addScaledVector(b.v, s); const k = b.life / b.max, o = this.o; o.position.copy(b.p); o.rotation.set(i, i, 0); o.scale.setScalar(b.size * (.5 + k * 1.1) * Math.min(1, (1 - k) * 2.2)); o.updateMatrix(); this.smoke.setMatrixAt(i, o.matrix); this.smoke.setColorAt(i, b.c) }); this.smoke.count = this.puffs.length; this.smoke.instanceMatrix.needsUpdate = true; if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true
+    this.puffs = this.puffs.filter(b => (b.life += dt) < b.max); this.puffs.forEach((b, i) => { b.v.multiplyScalar(Math.exp(-dt / 190)); b.p.addScaledVector(b.v, s); const k = b.life / b.max, o = this.o; o.position.copy(b.p); o.rotation.set(i, i, 0); o.scale.setScalar(b.size * (.5 + k * 1.1) * Math.min(1, (1 - k) * 2.2)); o.updateMatrix(); this.smoke.setMatrixAt(i, o.matrix); this.smoke.setColorAt(i, b.c) }); this.smoke.visible = this.puffs.length > 0; if (this.smoke.visible) { this.smoke.count = this.puffs.length; this.smoke.instanceMatrix.needsUpdate = true; if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true }
     const o = this.o
-    this.bits = this.bits.filter(b => (b.life += dt) < b.max); this.bits.forEach((b, i) => { b.v.y -= b.g * s; if (b.g < 3) b.v.multiplyScalar(1 - .9 * s); b.p.addScaledVector(b.v, s); if (b.floor && b.p.y < .04) { b.p.y = .04; b.v.set(0, 0, 0); b.w = 0 } b.r += b.w * s; o.position.copy(b.p); o.rotation.set(b.r, b.r * .7, b.r * .4); let near = 9; for (const v of this.views) near = Math.min(near, v.cam.position.distanceTo(b.p)); o.scale.setScalar(b.size * Math.min(1, (b.max - b.life) / 260) * clamp((near - 1.1) / 1.3, 0, 1) /* never a sheet of paper over the lens */); o.updateMatrix(); this.cloud.setMatrixAt(i, o.matrix); this.cloud.setColorAt(i, b.c) }); this.cloud.count = this.bits.length; this.cloud.instanceMatrix.needsUpdate = true; if (this.cloud.instanceColor) this.cloud.instanceColor.needsUpdate = true
+    this.bits = this.bits.filter(b => (b.life += dt) < b.max); this.bits.forEach((b, i) => { b.v.y -= b.g * s; if (b.g < 3) b.v.multiplyScalar(Math.exp(-.9 * s)); b.p.addScaledVector(b.v, s); if (b.floor && b.p.y < .04) { b.p.y = .04; b.v.set(0, 0, 0); b.w = 0 } b.r += b.w * s; o.position.copy(b.p); o.rotation.set(b.r, b.r * .7, b.r * .4); let near = 9; for (const v of this.views) near = Math.min(near, v.cam.position.distanceTo(b.p)); o.scale.setScalar(b.size * Math.min(1, (b.max - b.life) / 260) * clamp((near - 1.1) / 1.3, 0, 1) /* never a sheet of paper over the lens */); o.updateMatrix(); this.cloud.setMatrixAt(i, o.matrix); this.cloud.setColorAt(i, b.c) }); this.cloud.visible = this.bits.length > 0; if (this.cloud.visible) { this.cloud.count = this.bits.length; this.cloud.instanceMatrix.needsUpdate = true; if (this.cloud.instanceColor) this.cloud.instanceColor.needsUpdate = true }
   }
 
   /** whose part of the screen the guides are for, or -1 for everyone's */ guideIn = -1
   /** called before each view is drawn, for things that look different to each player, then once with no camera when they're all done */ each: ((cam: T.PerspectiveCamera | null, n: number) => void) | null = null
   private face(cam: T.Camera, n: number) {
     const mine = this.guideIn < 0 || n === this.guideIn; for (const m of [...this.rings, ...this.halo, ...this.zoneG.children]) m.layers.set(mine ? 0 : 5)
-    for (const m of [...this.rings, ...this.halo, this.wave, this.flash]) m.quaternion.copy(cam.quaternion); this.flash.rotateZ(this.flash.userData.turn ?? 0); this.ribbon.draw(cam, .1, .42); this.arc.draw(cam, 0, .5)
+    for (const m of [...this.rings, ...this.halo, this.wave, this.flash]) if (m.visible) { m.quaternion.copy(cam.quaternion); if (m === this.flash) m.rotateZ(m.userData.turn ?? 0); m.updateMatrixWorld() } this.ribbon.draw(cam, .1, .42); this.arc.draw(cam, 0, .5)
   }
 
   render(dt: number) {
     wind.value += dt / 1000 * this.pace; for (const v of this.views) v.move(dt, this.views.length === 1)
     this.move(dt * this.pace)
-    const R = this.r, many = this.views.length > 1, sm = R.shadowMap, auto = sm.autoUpdate; R.setScissorTest(many)
+    if (this.kids !== this.scene.children.length) this.fit()
+    if (this.cold && this.shown++) this.warm(this.views[0].cam) // never before the first picture
+    const R = this.r, C = this.clock, many = this.views.length > 1, sm = R.shadowMap, auto = sm.autoUpdate; R.setScissorTest(many); this.scene.updateMatrixWorld(); C.begin()
     this.views.forEach((v, i) => { const [x, y, w, h] = v.rect, a = Math.round(x * this.w), b = Math.round((1 - y - h) * this.h), c = Math.round((x + w) * this.w) - a, d = Math.round((1 - y) * this.h) - b; R.setViewport(a, b, c, d); if (many) R.setScissor(a, b, c, d); this.face(v.cam, i); this.each?.(v.cam, i); if (i) sm.autoUpdate = false; R.render(this.scene, v.cam) }); sm.autoUpdate = auto; this.each?.(null, -1) // the light is the same for everyone, so its shadows are only drawn once
-    // Smooth beats sharp: drop resolution on a box that can't keep up.
-    this.ms.push(dt); if (this.ms.length > 90) { const m = this.ms.sort((a, b) => a - b)[45]; this.ms = []; this.slow = m > 21 ? this.slow + 1 : 0; if (this.slow > 1 && !this.light) { this.lite(); this.slow = 0 } else if (this.slow > 1 && this.ratio > .5) { this.ratio -= .15; this.slow = 0; this.resize() } }
+    C.end(); if (!this.hold && this.level.feed(C.frame(), C.sync, this.calm)) { this.dress(); this.changed?.(this.level.why) }
   }
 }
 

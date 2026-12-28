@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { V, UP, M, box, cyl, sph, lerp, clamp, type P3 } from './build'
+import { Batch, V, UP, box, cyl, sph, lerp, clamp, type P3 } from './build'
 import { Rig, bodyMat, type Face, type Look } from './rig'
 import { KEYS, Spring, foot, mix, type Pose } from './motion'
 import { POSE } from './poses'
@@ -35,7 +35,7 @@ export type SetOpts = {
 const LEG = .372, ARM = .315, q0 = new T.Quaternion(), Y = UP, X1 = V(1, 0, 0), Z1 = V(0, 0, 1)
 
 export class Person {
-  g = new T.Group(); item = new T.Group(); hand = V(0, 0, 0); private rig: Rig; private items = {} as Record<Item, T.Object3D>; kind: Item = 'none'; private body: Body | null = null
+  g = new T.Group(); item = new T.Group(); hand = V(0, 0, 0); private rig: Rig; private items = {} as Record<Item, T.Object3D>; kind: Item = 'none'; private held = false; private late = Math.random() * 20; private last: [number, number, number, T.Vector3, T.Vector3[]] | null = null; private body: Body | null = null
   private shown = new Float32Array(30); private was = new Float32Array(30); private off = new Float32Array(30); private vel = new Float32Array(30); private act = ''; private fresh = true
   private yaw = new Spring(); private hy = new Spring(); private hp = new Spring(); private hr = new Spring(); private sq = new Spring(); private go = new Spring(); private vx = new Spring(); private vz = new Spring(); private ax = new Spring(); private lx = 0; private lz = 0; private c = Math.random(); private t = Math.random() * 5000; private blink = 0; private lastHip = .7
   private feet = [0, 1].map(() => ({ x: 0, z: 0, y: 0, yaw: 0, k: 1, fx: 0, fz: 0, fy: 0, fyaw: 0, ms: 160, mode: '' })); private iq = new T.Quaternion(); private io = new T.Quaternion(); private wasLive = false; private grab = new Spring(); private spot = [0, 0, 0].map(() => new Spring()); private bend = [V(0, 0, 0), V(0, 0, 0)]
@@ -46,20 +46,23 @@ export class Person {
     const s = new T.Shape(); s.moveTo(-.045, .2); s.lineTo(-.082, .3); s.lineTo(-.086, .74); s.quadraticCurveTo(-.08, .84, 0, .85); s.quadraticCurveTo(.08, .84, .086, .74); s.lineTo(.082, .3); s.lineTo(.045, .2); const blade = new T.ExtrudeGeometry(s, { depth: .034, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 1, curveSegments: 4 }).translate(0, 0, -.017)
     grp('bat', V3(cyl(.026, .024, .36, 8), '#e4572e', [0, .04, 0]), ...[-.08, -.02, .04, .1, .16].map(y => V3(cyl(.0285, .0285, .012, 8), '#a83a1d', [0, y, 0])), V3(blade, '#e8c98f'), V3(new T.CylinderGeometry(.0, .075, .5, 3).scale(1, 1, .45), '#d9b274', [0, .56, -.034]), V3(box(.13, .11, .006), '#e4572e', [0, .36, .032]), V3(box(.13, .03, .006), '#fffaf0', [0, .45, .032]))
     const r = grp('racket', V3(new T.TorusGeometry(.19, .021, 7, 26).scale(.86, 1.12, 1), '#f4efe4', [0, .5, 0], [0, 0, 0], .1), V3(cyl(.021, .024, .16, 8), '#f4efe4', [0, .22, 0]), V3(cyl(.03, .034, .24, 8), color, [0, .04, 0]))
-    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 3; for (let i = 4; i < 64; i += 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.moveTo(0, i); x.lineTo(64, i); x.stroke() } const net = new T.Mesh(new T.CircleGeometry(.19, 24).scale(.86, 1.12, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, opacity: .75, side: T.DoubleSide, depthWrite: false })); net.position.y = .5; r.add(net)
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 3; for (let i = 4; i < 64; i += 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.moveTo(0, i); x.lineTo(64, i); x.stroke() } const net = new T.Mesh(new T.CircleGeometry(.19, 24).scale(.86, 1.12, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, opacity: .75, side: T.DoubleSide, forceSinglePass: true, depthWrite: false })); net.position.y = .5; r.add(net)
     // golf clubs: a dark grip, a thin shaft, and a head that sits out toward the toe
     const stick = (n: Item, L: number, ...head: T.BufferGeometry[]) => grp(n, V3(cyl(.021, .026, .3, 8), '#2b2226', [0, .0, 0]), V3(cyl(.0115, .0115, .03, 6), color, [0, .165, 0]), V3(cyl(.0125, .015, L - .15, 6), '#dfe4e8', [0, .15 + (L - .15) / 2, 0]), ...head)
     stick('club', CLUB.club, V3(new T.BoxGeometry(.17, .085, .028).rotateX(-.3), '#c3cbd2', [.062, CLUB.club, .004]), V3(box(.03, .1, .034), '#8d979f', [-.004, CLUB.club - .02, 0])); stick('putter', CLUB.putter, V3(box(.2, .055, .075), '#e4572e', [.05, CLUB.putter, -.01]), V3(box(.03, .057, .08), '#fffaf0', [.05, CLUB.putter, -.01]))
-    grp('ball', V3(sph(.24, 2), '#5a3fa0', [0, 0, 0], [0, 0, 0], .2)); grp('phone', V3(box(.17, .33, .03), '#17151c', [0, .1, 0]), V3(box(.14, .29, .01), color, [0, .1, .02])); grp('none')
+    grp('ball', V3(sph(.24, 2), '#5a3fa0', [0, 0, 0], [0, 0, 0], .2)); grp('phone', V3(box(.17, .33, .03), '#17151c', [0, .1, 0]), V3(box(.14, .29, .01), color, [0, .1, .02])); grp('none'); for (const o of Object.values(this.items)) o.traverse(m => { m.updateMatrix(); m.matrixAutoUpdate = false })
+    this.item.updateMatrixWorld = () => { const I = this.item; I.updateMatrix(); I.matrixWorld.copy(I.matrix); this.items[this.kind].updateMatrixWorld(true) } // only what's in the hand
   }
-  hold(i: Item) { this.kind = i; for (const k in this.items) this.items[k as Item].visible = k === i }
+  hold(i: Item) { if (i === this.kind && this.items[i].visible && this.held) return; this.held = true; this.kind = i; for (const k in this.items) this.items[k as Item].visible = k === i }
   remove() { this.scene.remove(this.g, this.item); this.rig.dispose(); this.item.traverse(o => (o as T.Mesh).geometry?.dispose()) }
   show(on: boolean) { if (on && !this.g.visible) this.fresh = true; this.g.visible = this.item.visible = on }
   /** a spot along the held thing, in the yard */
   tip(y: number): P3 { return V(0, y, 0).applyQuaternion(this.item.quaternion).add(this.item.position).toArray() as P3 }
 
   set(o: SetOpts) {
-    const dt = clamp(o.dt, 1, 60), s = dt / 1000; this.t += dt; const t = this.t
+    // somebody standing about breathes just as well at half the pictures, and a crowd costs half as much
+    this.late += o.dt; if (this.last && !this.fresh && !o.snap && !o.hit && !o.live && !o.table && STILL.has(o.act ?? '') && o.act === this.act && this.late < 50 && Math.abs(o.x - this.lx) + Math.abs(o.z - this.lz) < .002 && this.off.every(n => Math.abs(n) < .004)) { this.shade(...this.last); return }
+    const dt = clamp(this.late, 1, 100), s = dt / 1000; this.late = 0; this.t += dt; const t = this.t
     // ---- how fast are we really going? legs answer to the ground, not to a clock
     let vx = (o.x - this.lx) / s, vz = (o.z - this.lz) / s; const step = Math.hypot(o.x - this.lx, o.z - this.lz); if (this.fresh || step > .9) { vx = vz = 0; this.fresh = true; this.vx = new Spring(); this.vz = new Spring(); this.yaw.x = o.yaw; this.yaw.v = 0; this.go.x = 0 } this.lx = o.x; this.lz = o.z
     this.vx.to(vx, 28, dt); this.vz.to(vz, 28, dt); const sp = Math.hypot(this.vx.x, this.vz.x), moving = sp > .45 && !o.free, go = this.go.to(moving ? 1 : 0, moving ? 32 : 45, dt)
@@ -122,7 +125,7 @@ export class Person {
     // ---- weight: stretch on the way up, squash on the way down
     const hv = (hip.y - this.lastHip) / s; this.lastHip = hip.y; const q = this.fresh ? 0 : this.sq.to(clamp(hv * .03, -.075, .06), 26, dt); this.g.scale.set(1 - q * .5, 1 + q, 1 - q * .5); this.g.position.set(o.x, 0, o.z); this.g.rotation.y = yaw
     // ---- where they touch the ground
-    this.shade(o.x, o.z, yaw, hip, f0)
+    this.shade(...this.last = [o.x, o.z, yaw, hip, f0])
     // ---- faces
     this.blink -= dt; if (this.blink < -110) this.blink = 1400 + Math.random() * 3200; const F = o.face ?? 'calm', glance = F === 'calm' && !o.look ? Math.sin(t / 1900) > .82 ? 'left' : Math.sin(t / 2300 + 2) > .86 ? 'right' : F : F; this.rig.setFace(this.blink < 0 && F !== 'grin' && F !== 'effort' && F !== 'wince' ? 'blink' : glance)
     this.g.updateMatrixWorld(); this.g.localToWorld(this.hand.copy(hr)); this.item.position.copy(this.hand); this.item.quaternion.copy(this.iq).premultiply(bodyQ); this.fresh = false
@@ -143,6 +146,7 @@ export class Person {
   private carry(i: number, to: P3, n: number) { for (let k = 0; k < n; k++) { this.off[i - 0 + k - 0] = this.shown[i + k] - to[k]; this.vel[i + k] = 0 } }
 }
 type Body = Parameters<Rig['pose']>[0]
+/** standing or sitting about */ const STILL = new Set(['idle', 'bench', 'sit', 'wait'])
 const ITEMS: Item[] = ['none', 'racket', 'bat', 'ball', 'phone', 'club', 'putter']
 /** how far down each club its head is */ export const CLUB = { club: .82, putter: .8 }
 /** numbers in one saved pose */ export const SAVED = 4 + 9 + 12 + 2 * 16 + 2 * 19 + 7 + 10 + 7
@@ -150,16 +154,16 @@ const Rigv = new Float32Array(30), Q1 = new T.Quaternion(), Q2 = new T.Quaternio
 
 /** A blue heeler who thinks every ball is hers. */
 export class Dog {
-  g = new T.Group(); mouth = V(0, 0, 0); private legs: T.Mesh[] = []; private tail: T.Mesh; private head = new T.Group(); private body = new T.Group(); private ears: T.Mesh[] = []; private yaw = new Spring(); private c = 0; private bank = new Spring()
+  g = new T.Group(); mouth = V(0, 0, 0); private was = 0; private legs: T.Mesh[] = []; private tail: T.Mesh; private head = new T.Group(); private body = new T.Group(); private ears: T.Mesh[] = []; private yaw = new Spring(); private c = 0; private bank = new Spring()
   constructor(scene: T.Scene) {
-    const add = (g: T.BufferGeometry, c: string, p: P3, par: T.Object3D = this.body) => { const m = new T.Mesh(g, M(c)); m.position.set(...p); m.castShadow = m.receiveShadow = true; par.add(m); return m }, B = '#6f7f92', D = '#4c5866', C = '#d9b48a'
-    this.g.add(this.body); add(new T.CapsuleGeometry(.15, .36, 3, 8).rotateX(Math.PI / 2), B, [0, .42, 0]); add(new T.CapsuleGeometry(.125, .3, 3, 7).rotateX(Math.PI / 2).scale(1, .7, 1), D, [0, .5, -.06]); add(sph(.13), C, [0, .38, .24]); this.tail = add(cyl(.018, .045, .34, 6).translate(0, .16, 0), D, [0, .5, -.3])
-    for (const [x, z] of [[-.085, .2], [.085, .2], [-.085, -.2], [.085, -.2]]) this.legs.push(add(cyl(.05, .034, .34, 6).translate(0, -.16, 0), C, [x, .33, z]))
-    this.head.position.set(0, .62, .34); this.body.add(this.head); add(sph(.135), B, [0, 0, 0], this.head); add(sph(.09), D, [0, .03, .02], this.head).scale.set(1.35, .9, 1); add(cyl(.045, .075, .17, 7).rotateX(Math.PI / 2), C, [0, -.04, .15], this.head); add(sph(.028), '#1d1a1c', [0, -.02, .24], this.head)
-    for (const s of [-1, 1]) { this.ears.push(add(new T.ConeGeometry(.055, .15, 4).translate(0, .06, 0), D, [s * .085, .09, -.03], this.head)); add(sph(.021), '#1d1a1c', [s * .06, .035, .112], this.head) } this.g.userData.live = true; scene.add(this.g)
+    const put = (b: Batch, p: P3 = [0, 0, 0], par: T.Object3D = this.body) => { const m = b.mesh(); m.position.set(...p); par.add(m); return m }, one = (g: T.BufferGeometry, c: string, p: P3, par?: T.Object3D) => put(new Batch().add(g, c), p, par), B = '#6f7f92', D = '#4c5866', C = '#d9b48a', K = '#1d1a1c' // what moves together is one mesh
+    this.g.add(this.body); put(new Batch().add(new T.CapsuleGeometry(.15, .36, 3, 8).rotateX(Math.PI / 2), B, [0, .42, 0]).add(new T.CapsuleGeometry(.125, .3, 3, 7).rotateX(Math.PI / 2).scale(1, .7, 1), D, [0, .5, -.06]).add(sph(.13), C, [0, .38, .24])); this.tail = one(cyl(.018, .045, .34, 6).translate(0, .16, 0), D, [0, .5, -.3])
+    for (const [x, z] of [[-.085, .2], [.085, .2], [-.085, -.2], [.085, -.2]]) this.legs.push(one(cyl(.05, .034, .34, 6).translate(0, -.16, 0), C, [x, .33, z]))
+    this.head.position.set(0, .62, .34); this.body.add(this.head); const h = new Batch().add(sph(.135), B).add(sph(.09), D, [0, .03, .02], [0, 0, 0], [1.35, .9, 1]).add(cyl(.045, .075, .17, 7).rotateX(Math.PI / 2), C, [0, -.04, .15]).add(sph(.028), K, [0, -.02, .24])
+    for (const s of [-1, 1]) { this.ears.push(one(new T.ConeGeometry(.055, .15, 4).translate(0, .06, 0), D, [s * .085, .09, -.03], this.head)); h.add(sph(.021), K, [s * .06, .035, .112]) } put(h, undefined, this.head); this.g.userData.live = true; scene.add(this.g)
   }
   set(x: number, z: number, yaw: number, speed: number, t: number, asleep = false) {
-    let d = yaw - this.yaw.x; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw.to(this.yaw.x + d, 55, 16.7); const run = clamp(speed / 5, 0, 1); this.c += speed / 60 / 1.5; const w = this.c * 6.283, hop = run * Math.max(0, Math.sin(w)) * .13; this.g.position.set(x, 0, z); this.g.rotation.y = this.yaw.x
+    let d = yaw - this.yaw.x; d = Math.atan2(Math.sin(d), Math.cos(d)); const dt = this.was ? clamp(t - this.was, 0, 100) : 16.7; this.was = t; this.yaw.to(this.yaw.x + d, 55, dt); const run = clamp(speed / 5, 0, 1); this.c += speed * dt / 1500; const w = this.c * 6.283, hop = run * Math.max(0, Math.sin(w)) * .13; this.g.position.set(x, 0, z); this.g.rotation.y = this.yaw.x
     this.body.position.y = asleep ? -.24 : hop; this.body.rotation.set(run * Math.cos(w) * .2, 0, clamp(-this.yaw.v * 22, -.3, .3)); this.body.scale.set(1, 1, 1 + run * Math.sin(w - .6) * .1)
     this.legs.forEach((l, i) => l.rotation.x = asleep ? 1.45 * (i < 2 ? -1 : 1) : i < 2 ? run * (Math.sin(w + (i ? .35 : 0)) * 1.05) : run * (Math.sin(w + 2.6 + (i > 2 ? .35 : 0)) * 1.05)); this.tail.rotation.set(asleep ? -1.6 : -.75 - run * .5, 0, asleep ? 0 : Math.sin(t / 60) * .55)
     this.head.rotation.x = asleep ? .55 : -run * Math.cos(w) * .16; this.head.position.y = asleep ? .5 : .62; this.ears.forEach((e, i) => e.rotation.set(-run * .5 - run * Math.cos(w) * .3, 0, (i ? -1 : 1) * (asleep ? -.3 : Math.sin(t / 2100 + i) > .97 ? .5 : 0)))
