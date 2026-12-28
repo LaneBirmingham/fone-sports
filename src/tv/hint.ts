@@ -9,6 +9,6 @@ export class Hints {
   /** the ones to say now. touched: when that phone last did anything */
   due(todo: Todo[], t: number, touched: (id: string) => number) {
     for (const id of this.asked.keys()) if (!todo.some(d => d.id === id)) this.asked.get(id)!.from = 0 // nothing to do for now, but it's still what they last did
-    return todo.filter(d => { let a = this.asked.get(d.id); if (!a || a.k !== d.k || !a.from) this.asked.set(d.id, a = { k: d.k, from: t }); const n = this.learnt.get(d.id + d.k) ?? 0, quiet = QUIET * Math.min(5, 1 + n); return !n || (d.soft ? t - Math.max(this.t0.get(d.id) ?? 0, touched(d.id)) > quiet * 3 : t - Math.max(a.from, touched(d.id)) > quiet) })
+    return todo.filter(d => { let a = this.asked.get(d.id); if (!a || a.k !== d.k || !a.from) this.asked.set(d.id, a = { k: d.k, from: t }); const n = this.learnt.get(d.id + d.k) ?? 0, quiet = QUIET * Math.min(5, 1 + n); return d.now || !n || (d.soft ? t - Math.max(this.t0.get(d.id) ?? 0, touched(d.id)) > quiet * 3 : t - Math.max(a.from, touched(d.id)) > quiet) })
   }
 }

@@ -7,12 +7,13 @@ import { Timing } from '../sports/timing'
 import { Stage, racketFrom, yawOf } from './stage'
 import { POSE, LOCALS, Person, lookOf, bob, jump, pump, tweak } from './person'
 import { SwingCheck } from './check'
-import { CricketView } from './cricket'
+import { CricketView, overs } from './cricket'
 import { BowlingView, loadPhysics } from './bowling'
 import { TennisView } from './tennis'
 import { GolfView } from './golf'
 import { CrokinoleView } from './crokinole'
 import { HowTo } from './howto'
+import { settle } from './ranks'
 import { Hints } from './hint'
 import { Idle } from './idle'
 import { Keys } from './keys'
@@ -132,9 +133,13 @@ function msg(id: string, m: Msg) {
       if (again(m.n, p.n)) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
+    case 'small': { const w = who(id); if (mode === 'play' && w) view!.small?.(w, m.T); return }
     case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
   }
 }
+/** tennis is one player a phone, and four always play two against two */
+const players = () => active().filter((w, i, a) => a.findIndex(q => q.phone === w.phone) === i), four = () => players().length === 4
+const pairing = () => { const n = players().map(p => p.name), [b, c] = versus ? [2, 1] : [1, 2]; return 'Tennis: ' + (four() ? `${n[0]} + ${n[b]} v ${n[c]} + ${n[3]}` : versus ? 'against each other' : 'same team') }
 const who = (ph: string) => phones.get(ph)?.left ? null : view?.actor(ph) ?? null
 function choose(p: Phone, c: string) {
   if (c === 'in') { p.left = false; p.sent = ''; return }
@@ -176,12 +181,12 @@ function play(a: Who[], g: Game) {
   clear(); cast = a; mode = 'play'; for (const b of bodies.values()) b.show(false)
   const seen = new Set<string>(), one = a.filter(p => !seen.has(p.phone) && seen.add(p.phone)), group = g === 'tennis' ? one : a // tennis is everyone at once, so it's one player a phone
   for (const p of group) bodies.get(p.id)!.show(true)
-  const x: Ctx = { now, stage, timing, people: group, quick, versus, body: id => bodies.get(id)!, local: i => locals[i], live: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p?.q && p.yaw !== null && now() - p.qAt < 400 ? racketFrom(p.q, p.yaw) : null }, feel: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p && now() - p.qAt < 400 ? p.feel : null }, away: id => away(id) || idle.passed === id, patience: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return idle.passed === id ? 600 : alone(p) ? Infinity : p?.left ? 1500 : p?.on ? 10000 /* time to unlock it again */ : 6000 }, say, tip, get guides() { return guides }, meter, together, wipe: f => wipe(() => { hush(); if (view === v) f() }), reply: (id, r) => { const w = a.find(q => q.id === id); if (r.hit && r.snd !== 'point' && !away(id) && idle.passed !== id) hints.got(id); if (w && who(w.phone) === id) link.send(w.phone, { k: 'res', id: ++resId, ...r }) }, log: rec }
+  const x: Ctx = { now, stage, timing, people: group, quick, versus, body: id => bodies.get(id)!, local: i => locals[i], live: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p?.q && p.yaw !== null && now() - p.qAt < 400 ? racketFrom(p.q, p.yaw) : null }, feel: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return p && now() - p.qAt < 400 ? p.feel : null }, away: id => away(id) || idle.passed === id, patience: id => { const p = phones.get(a.find(q => q.id === id)?.phone ?? ''); return idle.passed === id ? 600 : alone(p) ? Infinity : p?.left ? 1500 : p?.on ? 10000 /* time to unlock it again */ : 6000 }, say, tip, get guides() { return guides }, meter, together, wipe: f => wipe(() => { hush(); if (view === v) f() }), reply: (id, r) => { const w = a.find(q => q.id === id); if (r.hit && r.snd !== 'point' && r.snd !== 'join' && !away(id) && idle.passed !== id) hints.got(id); if (w && who(w.phone) === id) link.send(w.phone, { k: 'res', id: ++resId, ...r }) }, log: rec }
   const v = view = new GAMES[g].view(x, now()); rec({ begin: g, people: group.length, quick, versus }); tune()
 }
 function finish() {
-  const r = view!.ranks(), h = view!.headline(); rec({ end: game, ranks: r }); clear(); mode = 'end'; endT = party = now(); stage.yard.use(game); sfx.win(); sfx.cheer(); for (const b of bodies.values()) { b.show(true); b.hold('none') }
-  $('end').innerHTML = `<h2>${esc(h)}</h2><ol>${r.map(p => `<li style="--c:${p.color}" class="${p.won ? 'won' : ''}"><span>${esc(p.name)}</span>${p.note ? `<small>${p.note}</small>` : '<small></small>'}<b>${p.score}</b></li>`).join('')}</ol><p>Play again? Use your phone</p><div><button data-e="again">Play again</button><button data-e="lobby">Pick another game</button></div>`; winners = r.filter(p => p.won).map(p => p.name).join(' + '); botWon = r.some(p => p.won && !p.id); stage.yard.cricket.stumps.visible = false; stage.shot([3.4, 1.9, 11], [.7, 1.55, 3], 36, 0)
+  const { ranks: r, headline: h } = settle(view!.ranks(), view!.headline(), cast.map(w => ({ ...w, left: !!phones.get(w.phone)?.left }))); rec({ end: game, ranks: r }); clear(); mode = 'end'; endT = party = now(); stage.yard.use(game); sfx.win(); sfx.cheer(); for (const b of bodies.values()) { b.show(true); b.hold('none') }
+  $('end').innerHTML = `<h2>${esc(h)}</h2><ol>${r.map(p => `<li style="--c:${p.color}" class="${p.won ? 'won' : ''}"><span>${esc(p.name)}</span>${p.note ? `<small>${p.note}</small>` : '<small></small>'}<b>${p.score}</b></li>`).join('')}</ol><p>Play again? Use your phone</p><div><button data-e="again">Play again</button><button data-e="lobby">Pick another game</button></div>`; winners = r.filter(p => p.won).map(p => p.name).join(' + '); botWon = r.some(p => p.won && !p.id); stage.yard.cricket.stumps.visible = false; people.length > 3 ? stage.shot([3.4, 1.9, 13.4], [.4, 1.5, 3], 36, 0) : stage.shot([3.4, 1.9, 11], [.7, 1.55, 3], 36, 0) // four need a step back to fit beside the scores
 }
 let winners = '', botWon = false
 function startCheck() {
@@ -203,7 +208,21 @@ const shouts = () => document.querySelectorAll<HTMLElement>('.shout'), hush = ()
 /** v: only in that player's part of the screen */
 function say(big: string, sub = '', ms = 1300, v = -1) {
   if (!big && !sub) return; const part = v >= 0 && stage.views.length > 1, i = part ? v : 0, e = shouts()[i], [x, y, w] = stage.views[i].rect; shoutEnd[i] = now() + ms; hinting[i] = ''; e.style.cssText = part ? `left:${x * 100}%;right:${(1 - x - w) * 100}%;--y:${y * 100}vh` : ''
-  e.children[0].innerHTML = [...big].map((c, i) => c === ' ' ? ' ' : `<i style="--i:${i}">${esc(c)}</i>`).join('').replace(/((?:<i[^>]*>[^<]*<\/i>)+)/g, '<u>$1</u>'); (e.children[1] as HTMLElement).textContent = sub; e.className = 'shout'; void e.offsetWidth; e.className = 'shout on' + (big ? /[!]$/.test(big) ? ' loud' : '' : ' small') + (part ? ' part' : '')
+  const sb = e.children[1] as HTMLElement; if (big && e.classList.contains('on') && e.dataset.big === big) { sb.textContent = sub; return } e.dataset.big = big // the same title again only changes what's under it
+  e.children[0].innerHTML = [...big].map((c, i) => c === ' ' ? ' ' : `<i style="--i:${i}">${esc(c)}</i>`).join('').replace(/((?:<i[^>]*>[^<]*<\/i>)+)/g, '<u>$1</u>'); (e.children[1] as HTMLElement).textContent = sub; e.className = 'shout'; void e.offsetWidth; e.className = 'shout on' + (big ? /[!]$/.test(big) ? ' loud' : '' : ' small') + (part ? ' part' : ''); beside()
+}
+/** Titles never cover the score. They fit in beside it, smaller if they must, or go below one that's in the middle. */
+function beside() {
+  const H = innerHeight, gap = innerWidth * .012, R = [...document.querySelectorAll('#hud section')].map(s => s.getBoundingClientRect())
+  shouts().forEach((e, i) => {
+    if (!shoutEnd[i]) return; e.style.top = ''; const a = e.getBoundingClientRect(), mid = (a.left + a.right) / 2, b = e.children[0] as HTMLElement, k0 = +(e.style.getPropertyValue('--k') || 1); let half = a.width / 2 - gap, top = a.top
+    for (const pass of [0, 1]) for (const r of R) { // what's across the middle pushes it down, what's at the sides squeezes it
+      if (!r.width || r.right <= a.left || r.left >= a.right || r.top > a.top + H * .22 || r.bottom < a.top - H * .1) continue
+      if (!pass) { if (r.left < mid + a.width * .15 && r.right > mid - a.width * .15) top = Math.max(top, r.bottom + gap) } else if (r.bottom + gap > top) half = Math.min(half, (r.left > mid ? r.left - mid : mid - r.right) - gap)
+    }
+    const words = [...b.querySelectorAll('u')].map(u => u.offsetWidth / k0), sp = parseFloat(getComputedStyle(b).fontSize) / k0 * .25, wide = (w: number[]) => w.reduce((x, y) => x + y + sp, 0), one = wide(words), two = words.length > 1 ? Math.min(...words.slice(1).map((_, j) => Math.max(wide(words.slice(0, j + 1)), wide(words.slice(j + 1))))) : one
+    const k = (words.length ? Math.min(1, Math.max(half * 2 / one, Math.min(.6, half * 2 / two)) || 1) : 1).toFixed(3), p = `0 ${Math.round(a.width / 2 - half)}px`; if (e.style.padding !== p) e.style.padding = p; if (e.style.getPropertyValue('--k') !== k) e.style.setProperty('--k', k); if (top > a.top + 1) e.style.top = top + 'px'
+  })
 }
 /** what to do with your hands: under everything else that's said, until it has worked once */
 function teach(t: number) {
@@ -211,7 +230,7 @@ function teach(t: number) {
   for (let i = 0; i < 4; i++) {
     const d = due.filter(d => (stage.views.length > 1 ? d.v ?? 0 : 0) === i), all = [...new Set(d.map(d => d.text))], text = all.length > 1 ? d.map(d => `${people.find(p => p.id === d.id)?.name}: ${d.text[0].toLowerCase()}${d.text.slice(1)}`).join('\n') : all[0] ?? ''
     if (hinting[i] && hinting[i] !== text) { shoutEnd[i] = 0; hinting[i] = ''; shouts()[i].classList.remove('on'); hintT = t; continue }
-    if (text && !shoutEnd[i] && t - hintT > 250) { say('', text, 1e9, d[0].v ?? -1); hinting[i] = text; shouts()[i].classList.add('hint') }
+    if (text && !shoutEnd[i] && t - hintT > 250) { say('', text, 1e9, d[0].v ?? -1); hinting[i] = text; shouts()[i].classList.add('hint'); beside() }
   }
 }
 const and = (w: { name: string }[]) => w.map(p => p.name).join(' and ')
@@ -226,7 +245,7 @@ function tip(text: string, p: [number, number, number], color = '', v = 0) { con
 /* ---------- what each phone shows ---------- */
 function cueFor(p: Phone): Cue | null {
   if (!p.ready) return null; const ws = mine(p.id), many = [...phones.values()].filter(q => q.on && q.ready).length > 1
-  const len = { k: 'len', label: quick ? 'Game length: quick' : 'Game length: full', sub: 'Tap to change' }, vs = many ? [{ k: 'vs', label: versus ? 'Tennis: against each other' : 'Tennis: same team', sub: 'Tap to change' }, { k: 'tog', label: together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns', sub: 'Tap to change' }] : [], aid = { k: 'guides', label: guides ? 'Swing guides on' : 'Swing guides off', sub: 'Green shows when to swing' }, mate = ws.length > 1 ? [{ k: 'solo', label: 'Just me again', sub: `Sharing with ${ws.slice(1).map(w => w.name).join(', ')}` }] : [], more = people.length < 4 ? [{ k: 'mate', label: 'Add a mate', sub: 'Pass this phone around' }] : []
+  const len = { k: 'len', label: quick ? 'Game length: quick' : 'Game length: full', sub: 'Tap to change' }, vs = many ? [{ k: 'vs', label: pairing(), sub: four() ? 'Tap to change partners' : !versus && players().length > 2 ? 'One swaps in. Tap to change' : 'Tap to change' }, { k: 'tog', label: together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns', sub: 'Tap to change' }] : [], aid = { k: 'guides', label: guides ? 'Swing guides on' : 'Swing guides off', sub: 'Green shows when to swing' }, mate = ws.length > 1 ? [{ k: 'solo', label: 'Just me again', sub: `Sharing with ${ws.slice(1).map(w => w.name).join(', ')}` }] : [], more = people.length < 4 ? [{ k: 'mate', label: 'Add a mate', sub: 'Pass this phone around' }] : []
   if (mode === 'lobby') return { mode: 'menu', big: 'Pick a game', sub: '', choices: [...ORDER.map(k => ({ k, label: GAMES[k].name })), { k: 'look', label: 'Your look', sub: 'Hat, hair and shirt' }, len, ...vs, aid, ...more, ...mate], key: 'lobby' }
   if (p.left) return { mode: 'menu', big: 'You left', sub: 'The others are playing on', choices: [{ k: 'in', label: 'Get back in' }], key: 'left' }
   if (mode === 'intro') { const n = how?.step ?? 0, all = how?.steps.length ?? 1, last = n === all - 1; return { mode: 'menu', big: how?.now.title ?? GAMES[game].name, sub: how ? `${n + 1} of ${all} on the big screen` : 'Watch the big screen', quit: true, choices: how ? [{ k: 'next:' + n, label: last ? 'Play' : 'Next', sub: last ? 'Start the game' : 'When you’re ready' }, ...n ? [{ k: 'back:' + n, label: 'Back' }] : [], ...last ? [] : [{ k: 'go', label: 'Skip to the game' }]] : [], key: 'intro' + game } }
@@ -249,7 +268,7 @@ function frame(t: number, dt: number) {
     people.forEach((w, i) => { const p = phones.get(w.phone)!, own = w.id === w.phone, q = own && p.q && p.yaw !== null && t - p.qAt < 400 ? racketFrom(p.q, p.yaw + Math.PI) : null, [x, z] = SPOTS[i]; bodies.get(w.id)!.set({ x, z, yaw: -x * .09, pose: q ? POSE.stand : t - (changed.get(w.id) ?? -1e9) < 760 ? jump(POSE.cheer, t - changed.get(w.id)!) : p.ready ? bob(POSE.hips, t + i * 300, .015, 240) : bob(POSE.phone, t, .015, 260), dt, live: q }) })
     if (mode === 'lobby') [[0, -6.4, -2.6, .5], [1, 6.6, -3, -.5]].forEach(([n, x, z, y]) => { locals[n].show(true); locals[n].set({ x, z, yaw: y, pose: bob(n ? POSE.hips : POSE.rest, t + n * 700, .014, 300), dt }) })
   }
-  if (mode === 'end') { people.forEach((w, i) => { const win = winners.split(' + ').includes(w.name); bodies.get(w.id)!.set({ x: 2.95 + (i - (people.length - 1) / 2) * 1.15, z: win ? 4.3 : 3.4, yaw: .05, pose: win ? jump(POSE.cheer, t + i * 80) : bob(POSE.hips, t + i * 300), dt }) }); if (botWon) LOCALS.forEach((l, i) => { if (winners.includes(l.name)) { locals[i].show(true); locals[i].hold('none'); locals[i].set({ x: 2.2 + i % 2 * 1.3, z: people.length > 1 ? 5.2 : 4.6, yaw: 0, pose: jump(POSE.cheer, t + i * 70), dt }) } }); if (!botWon && t - party > 1500 && t - endT < 9000) { party = t; stage.confetti([0, 5.5, 3], 70, 7) } }
+  if (mode === 'end') { people.forEach((w, i) => { const win = winners.split(' + ').includes(w.name); bodies.get(w.id)!.set({ x: 2.95 + (i - (people.length - 1) / 2) * (people.length > 3 ? 1.08 : 1.15), z: win ? 4.3 : 3.4, yaw: .05, pose: win ? jump(POSE.cheer, t + i * 80) : bob(POSE.hips, t + i * 300), dt }) }); if (botWon) LOCALS.forEach((l, i) => { if (winners.includes(l.name)) { locals[i].show(true); locals[i].hold('none'); locals[i].set({ x: (people.length > 1 ? 2.35 : 2.2) + i % 2 * 1.3, z: people.length > 1 ? 1.9 : 4.6, yaw: 0, pose: jump(POSE.cheer, t + i * 70), dt }) } }); if (!botWon && t - party > 1500 && t - endT < 9000) { party = t; stage.confetti([0, 5.5, 3], 70, 7) } }
   if (t - lastCue > 90) { lastCue = t; cues(); paint(); if (mode === 'play') { idle.tick(TURNS.includes(game) ? view!.todo?.() ?? [] : [], cast.filter(w => { const p = phones.get(w.phone); return p?.on && !p.left && !asleep(p) }), t); teach(t) } } stage.render(dt)
   shoutEnd.forEach((e, i) => { if (e && t > e) { shoutEnd[i] = 0; shouts()[i].classList.remove('on') } })
   tips = tips.filter(x => { const k = (t - x.t) / 1000; if (k > 1) { x.e.remove(); return false } const s = stage.screen([x.p[0], x.p[1] + k * .35, x.p[2]], x.v), [rx, ry, rw, rh] = (stage.views[x.v] ?? stage.views[0]).rect.map(n => n * 100); const z = k < .09 ? 1.18 * k / .09 : k < .2 ? 1.18 - .18 * (k - .09) / .11 : k > .86 ? 1 - (k - .86) / .14 : 1; x.e.style.cssText = `left:${Math.min(rx + rw * .94 - (x.w ??= x.e.offsetWidth / innerWidth * 100), Math.max(rx + rw * .04, s.x))}%;top:${Math.min(ry + rh * .8, Math.max(ry + rh * .14, s.y))}%;transform:translate(4%,-50%) rotate(-3deg) scale(${z.toFixed(3)})`; return true })
@@ -268,9 +287,9 @@ function setHud(html: string) { const e = $('hud') as any; if (e._h === html) re
 function paint() {
   const n = active().length; document.body.dataset.mode = mode; document.body.dataset.split = String(stage.views.length); document.body.classList.toggle('some', n > 0); $('lobby').hidden = mode !== 'lobby'; $('intro').hidden = mode !== 'intro'; $('end').hidden = mode !== 'end'; $('call').hidden = mode !== 'check'; if (mode !== 'lobby') $('results').hidden = true
   document.body.dataset.game = mode === 'lobby' ? '' : game; if (mode === 'play') setHud(view!.hud()); else set('hud', ''); const b = (k: string) => document.querySelector(`nav [data-k=${k}]`)!, lab = (k: string, s: string) => { const h = `${s}<kbd>${k.toUpperCase()}</kbd>`; if (b(k).innerHTML !== h) b(k).innerHTML = h }
-  lab('q', quick ? 'Game length: quick' : 'Game length: full'); lab('v', versus ? 'Tennis: against each other' : 'Tennis: same team'); lab('b', together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns'); lab('g', guides ? 'Swing guides on' : 'Swing guides off'); lab('m', quiet ? 'Sound off' : 'Sound on'); document.querySelectorAll<HTMLElement>('[data-g] span').forEach((e, i) => { const G = GAMES[ORDER[i]]; e.textContent = quick ? G.quick : G.full })
+  lab('q', quick ? 'Game length: quick' : 'Game length: full'); lab('v', pairing()); lab('b', together ? 'Bowling, golf: all at once' : 'Bowling, golf: take turns'); lab('g', guides ? 'Swing guides on' : 'Swing guides off'); lab('m', quiet ? 'Sound off' : 'Sound on'); document.querySelectorAll<HTMLElement>('[data-g] span').forEach((e, i) => { const G = GAMES[ORDER[i]]; e.textContent = ORDER[i] === 'cricket' ? overs(n, quick) : quick ? G.quick : G.full })
   b('c').toggleAttribute('hidden', !diag); set('call-to', n ? 'Pick a game on your phone<small>More players? Scan the sheet</small>' : 'Point your phone’s camera at the sheet')
-  const hold = mode === 'play' && idle.on ? people.find(p => p.id === idle.on)?.name : ''; $('hold').hidden = !hold; if (hold) $('hold').firstElementChild!.textContent = `Waiting for ${hold}`; if (mode === 'intro') keys.rest(true); else keys.rest()
+  const hold = mode === 'play' && idle.on ? people.find(p => p.id === idle.on)?.name : ''; $('hold').hidden = !hold; if (hold) $('hold').firstElementChild!.textContent = `Waiting for ${hold}`; if (mode === 'intro') keys.rest(true); else keys.rest(); beside()
   set('tags', mode === 'play' || mode === 'intro' ? '' : people.map(w => { const p = phones.get(w.phone)!; return `<b id="tag-${w.id}" style="--c:${w.color}">${esc(w.name)}${!p.on ? '<small>lost the connection</small>' : !p.ready ? '<small>hold and swing to join</small>' : asleep(p) ? '<small>phone is asleep</small>' : ''}</b>` }).join(''))
   set('pals', diag ? [...phones.values()].map(p => { const w = mine(p.id)[0]; return `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b><small>${p.on ? link.direct(p.id) ? 'direct' : 'through server' : 'gone'} · ${p.delays.length ? Math.round(mid(p.delays)) + ' ms' : 'no swings yet'}${p.peak ? ` · ${p.peak}°/s` : ''} · screen lag ${Math.round(timing.bias(p.id))} ms</small></li>` }).join('') : mode === 'play' ? [...phones.values()].flatMap(p => { const w = mine(p.id)[0], own = cast.filter(c => c.phone === p.id), li = (w: Who | undefined, s: string) => `<li style="--c:${w?.color}"><b>${esc(w?.name ?? '')}</b>${s}</li>`, out = game === 'tennis' ? own.slice(1).map(w => li(w, ' sits this one out')) : []
     return !own.length ? p.on && p.ready ? [li(w, ' is in next')] : [] : [...p.left ? [li(own[0], own.length > 1 ? ` and ${and(own.slice(1))} left the game` : ' left the game')] : !p.on ? [li(w, ' lost the connection')] : asleep(p) ? [li(w, '’s phone is asleep')] : [], ...out] }).join('') : '')

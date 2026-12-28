@@ -12,7 +12,7 @@ export type Meter = { at: number; lead: number; from: number; to: number; word: 
 /** what a golfer's phone is doing right now: degrees taken back, deg/s, and whether a thumb is down */
 export type Feel = { back: number; /** how far back this swing got */ far: number; speed: number; held: boolean }
 /** someone who has to do something now, and how to do it with their hands */
-export type Todo = { id: string; /** which skill it is: batting, bowling */ k: string; text: string; /** whose part of the screen */ v?: number; /** worth knowing, but it isn't their go yet */ soft?: boolean }
+export type Todo = { id: string; /** which skill it is: batting, bowling */ k: string; text: string; /** whose part of the screen */ v?: number; /** worth knowing, but it isn't their go yet */ soft?: boolean; /** everyone is waiting for them: say it, learnt or not */ now?: boolean }
 export type Ctx = {
   /** the clock ticks run on, which the clips slow down */ now(): number
   stage: Stage; timing: Timing; people: Who[]; quick: boolean; versus: boolean
@@ -32,6 +32,7 @@ export interface Sport {
   actor(phone: string): string | null
   swing(id: string, T: number, n: number, t: number): void
   confirm(id: string, n: number, T: number, power: number, rise: number, twist: number): void
+  /** a movement too small to be a swing */ small?(id: string, T: number): void
   press?(id: string, T: number, t: number): void; aim?(id: string, d: number, t: number): void; pick?(id: string, c: string): void
   /** crokinole: along the line, and a finger flick, with the bit of aiming that was really the flick */ slide?(id: string, d: number): void; flick?(id: string, power: number, undo: number, t: number): void
   /** move on from a replay */ skip?(): void
