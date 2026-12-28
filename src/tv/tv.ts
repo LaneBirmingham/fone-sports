@@ -23,7 +23,7 @@ import { esc, type Ctx, type Cue, type Feel, type Meter, type Sport, type Who } 
 
 type Phone = { id: string; on: boolean; goneAt: number; ready: boolean; q: number[] | null; qAt: number; yaw: number | null; feel: Feel | null; n: number; delays: number[]; peak: number; peakN: number; gripN: number; flickN: number; seq: number; sent: string; actor: string; actorT: number; /** last heard from: it sends all the time, even lying on a table */ heard: number; /** when its page went out of sight, or 0 */ hid: number; /** last touch or swing */ touched: number; /** stepped out of this game */ left: boolean }
 type Game = 'cricket' | 'bowling' | 'tennis' | 'golf' | 'crokinole'
-const NAMES = ['Dusty', 'Gecko', 'Mango', 'Skip', 'Banjo', 'Wattle', 'Sunny', 'Pickle', 'Biscuit', 'Snag', 'Lollie', 'Magpie', 'Bluey', 'Turbo', 'Nugget', 'Macca']
+const NAMES = ['Dusty', 'Gecko', 'Mango', 'Gumnut', 'Banjo', 'Wattle', 'Sunny', 'Pickle', 'Biscuit', 'Snag', 'Lollie', 'Magpie', 'Bluey', 'Turbo', 'Nugget', 'Macca']
 const GAMES: Record<Game, { name: string; line: string; full: string; quick: string; view: new (x: Ctx, t: number) => Sport }> = {
   cricket: { name: 'Backyard Cricket', line: 'Fence on the full is six. Over it is six and out.', full: '2 overs, 3 outs', quick: '1 over, 3 outs', view: CricketView },
   bowling: { name: 'Path Bowling', line: 'Ten pins, one garden path. Mind the grass.', full: '10 frames', quick: '5 frames', view: BowlingView },
