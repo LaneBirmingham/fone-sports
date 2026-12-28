@@ -1,0 +1,6 @@
+// The probe in Chromium, once: node dev/tvprobe/try.mjs [name] [extra address switches], with serve.mjs running. Pictures of the screen go to test/out/tvtry/<name>-*.png.
+import { browser, sleep } from '../../test/rig.mjs'; import fs from 'fs'
+const [name = 'ok', more = ''] = process.argv.slice(2), out = 'test/out/tvtry', b = await browser(), p = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); fs.mkdirSync(out, { recursive: true }); let last = '', n = 0
+await p.goto(`http://127.0.0.1:${process.env.PORT ?? 8955}/tvprobe/?${more}`); const t0 = Date.now()
+while (Date.now() - t0 < 200000) { await sleep(400); const s = await p.evaluate(() => [window.tvprobe?.step, document.querySelector('#say h1')?.textContent, document.querySelector('#say #more')?.textContent].join('|'), null).catch(() => last); if (s !== last || /^game/.test(s) && !(++n % 12)) { last = s; const f = `${out}/${name}-${String(Math.round((Date.now() - t0) / 1000)).padStart(3, '0')}-${s.split('|')[0]}.png`; await p.screenshot({ path: f }).catch(() => {}); if (/Finished/.test(s)) { await sleep(600); await p.screenshot({ path: `${out}/${name}-end.png` }); console.log(name, 'finished after', Math.round((Date.now() - t0) / 1000), 's'); break } } }
+await sleep(3000); await b.close(); process.exit(0)

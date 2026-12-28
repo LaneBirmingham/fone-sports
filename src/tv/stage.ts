@@ -40,7 +40,7 @@ export class Stage {
   /** how good a picture it draws, and how often */ level: Level; /** a change of level wouldn't be noticed now */ calm = true; /** keep the level where it is */ hold = false; /** told of every change of level */ changed: ((why: string) => void) | null = null
   private ribbon = new Ribbon('#fff3cf', 26, 260); private arc = new Ribbon('#fff6df', 14, 130); private flash: T.Mesh; private flashT = 0; private wave: T.Mesh; private puffs: Bit[] = []; private smoke: T.InstancedMesh; private lastBall: P3 | null = null; private bs = { squash: 0, vx: 0, vy: 0, vz: 0 }; private balls: Record<'tennis' | 'tape', T.Group>; private rings: T.Mesh[] = []; private bits: Bit[] = []; private cloud: T.InstancedMesh; private o = new T.Object3D(); private spin = 0
   constructor(private el: HTMLElement) {
-    const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; el.append(r.domElement)
+    const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; el.append(r.domElement); r.domElement.addEventListener('webglcontextrestored', () => { r.shadowMap.needsUpdate = true })
     const sun = new T.DirectionalLight('#ffc27e', 4.6), c = sun.shadow.camera; sun.position.set(-15.5, 11, 12); sun.target.position.set(0, 0, -2.5); sun.castShadow = true; c.left = -19; c.right = 19; c.top = 15; c.bottom = -13; c.near = 1; c.far = 60; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 3
     this.sun = sun; this.scene.add(sun, sun.target, new T.HemisphereLight('#b4ccff', '#cfae78', 2.1)); this.yard = makeYard(this.scene)
     const ball = (c: string, tape?: string) => { const g = new T.Group(), m = new T.Mesh(sph(.115, 2), new T.MeshStandardMaterial({ color: c, roughness: .8, emissive: c, emissiveIntensity: .28 })); m.castShadow = true; g.add(m); if (tape) { const t = new T.Mesh(new T.SphereGeometry(.119, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(tape)); g.add(t) } g.visible = false; g.userData.live = true; this.scene.add(g); return g }
@@ -149,6 +149,14 @@ export class Stage {
     const mine = this.guideIn < 0 || n === this.guideIn; for (const m of [...this.rings, ...this.halo, ...this.zoneG.children]) m.layers.set(mine ? 0 : 5)
     for (const m of [...this.rings, ...this.halo, this.wave, this.flash]) if (m.visible) { m.quaternion.copy(cam.quaternion); if (m === this.flash) m.rotateZ(m.userData.turn ?? 0); m.updateMatrixWorld() } this.ribbon.draw(cam, .1, .42); this.arc.draw(cam, 0, .5)
   }
+
+  /** why there is no picture, or '' while there is one. The page then says so and shows the code itself. */ flat: '' | 'error' | 'lost' | 'blank' = ''; private drawn = 0
+  /** Draws, and notices when nothing comes of it: an error, a lost context, or one colour all over, as when no shader works. While it's flat it looks again every two seconds, since a context can come back. */
+  draw(dt: number) {
+    const gl = this.r.getContext(), n = ++this.drawn; try { this.render(dt); if (gl.isContextLost()) this.flat = 'lost'; else if (this.flat ? n % 120 === 0 : n === 20 || n === 200) this.flat = this.blank(gl) ? 'blank' : '' } catch (e) { if (this.flat !== 'error') console.error(e); this.flat = 'error' }
+  }
+  /** Only right after drawing: are nine spots across the screen all the same? */
+  private blank(gl: WebGLRenderingContext | WebGL2RenderingContext) { const b = new Uint8Array(4), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, all = new Set<string>(); for (let i = 0; i < 9; i++) { gl.readPixels(W * (1 + i % 3 * 2) / 6 | 0, H * (1 + (i / 3 | 0) * 2) / 6 | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); all.add(b.join()) } return all.size < 2 }
 
   render(dt: number) {
     wind.value += dt / 1000 * this.pace; for (const v of this.views) v.move(dt, this.views.length === 1)
