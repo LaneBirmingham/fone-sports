@@ -17,6 +17,9 @@ import { settle } from './ranks'
 import { Hints } from './hint'
 import { Idle } from './idle'
 import { Keys } from './keys'
+import { CAST } from './fx'
+import { handed, moved, running, tend } from './cast'
+import { newRoom } from '../cast'
 import { SHIRT, START, ok, part, swap } from '../fit'
 import '../tv.css'
 import { esc, type Ctx, type Cue, type Feel, type Meter, type Sport, type Who } from './sport'
@@ -48,18 +51,18 @@ let taping = false, endT = 0, shoutEnd = [0, 0, 0, 0], resId = 0, emptyT = 0, la
 let cast: Who[] = [], idle = new Idle(), hinting: string[] = [], hintT = 0, keys: Keys; const hints = new Hints(), full = new Map<string, number>()
 
 export async function start() {
-  document.body.className = 'tv'
+  document.body.className = CAST ? 'tv cast' : 'tv'
   document.body.innerHTML = `<div id="stage"></div><div id="vig"></div><div id="split"></div>
 <section id="lobby"><h1>Fone Sports</h1><div id="scan"><p id="call-to"></p><small id="url"></small></div><div id="pick">${ORDER.map((g, i) => `<button data-g="${g}">${ICON[g]}<kbd>${i + 1}</kbd><b>${GAMES[g].name}</b><span></span></button>`).join('')}</div></section>
 <div id="hud"></div><div id="tips"></div><div id="tags"></div><div id="meter" hidden><span></span><u></u><b></b></div>${'<div class="shout"><b></b><span></span></div>'.repeat(4)}<section id="intro" hidden></section><section id="end" hidden></section><div id="call" hidden><b></b><span></span></div><div id="results" hidden></div>
 <ul id="pals"></ul><div id="hold" hidden><b></b><button>Skip<kbd>Enter</kbd></button></div><nav><button data-k="q"></button><button data-k="v"></button><button data-k="b"></button><button data-k="g"></button><button data-k="l">Lobby<kbd>L</kbd></button><button data-k="m"></button><button data-k="f">Full screen<kbd>F</kbd></button><button data-k="d" class="apart">Stats<kbd>D</kbd></button><button data-k="c" hidden>Swing check<kbd>C</kbd></button></nav><button id="wake">Click for sound and full screen</button><div id="off" hidden></div><div id="wipe">${'<i></i>'.repeat(17)}</div>`
-  room = (qp.get('room') ?? ss.get('fs-room') ?? '').toUpperCase(); if (!/^[A-Z]{4}$/.test(room)) room = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'BCDFGHJKLMNPQRSTVWXZ'[b % 20]).join(''); ss.set('fs-room', room)
+  room = (qp.get('room') ?? ss.get('fs-room') ?? (CAST ? await handed() : '')).toUpperCase(); if (!/^[A-Z]{4}$/.test(room)) room = newRoom(); ss.set('fs-room', room)
   await Promise.all([document.fonts.load('400 40px Shrikhand'), document.fonts.load('700 20px Cabin')]).catch(() => {})
   stage = new Stage($('stage')); for (const l of LOCALS) { const p = new Person(stage.scene, l.look, l.color); p.show(false); locals.push(p) } lobby()
   const info = await fetch('api/info').then(r => r.json()).catch(() => ({})); taping = !!info.rec; const url = new URL(info.url || document.baseURI); url.search = `?j=${room}`; url.hash = ''
   const c = document.createElement('canvas'); await QRCode.toCanvas(c, url.href, { width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2b1d14', light: '#fffdf6' } }); const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8; const qm = stage.yard.sheet.material as T.MeshBasicMaterial; qm.map = tex; qm.needsUpdate = true
   $('url').hidden = !info.home; $('url').textContent = url.host + url.pathname.replace(/\/$/, ''); $('lobby').dataset.url = url.href
-  link = new TvLink(room, { msg, join: id => { rec({ join: id }); const p = phone(id); if (p) { p.on = true; p.heard = now(); p.sent = ''; you(p) } }, leave: id => { rec({ leave: id }); const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').innerHTML = '<div><h2>Playing on another screen</h2><button>Play here</button></div>'; $('off').querySelector('button')!.onclick = () => location.reload(); keys.rest() } })
+  link = new TvLink(room, { msg, join: id => { rec({ join: id }); const p = phone(id); if (p) { p.on = true; p.heard = now(); p.sent = ''; you(p) } }, leave: id => { rec({ leave: id }); const p = phones.get(id); if (p) { p.on = false; p.goneAt = now() } }, state: () => {}, replaced: () => { $('off').hidden = false; $('off').innerHTML = '<div><h2>Playing on another screen</h2><button>Play here</button></div>'; $('off').querySelector('button')!.onclick = () => location.reload(); keys.rest(); if (CAST) moved() } }); if (CAST) { running(room); sound() }
   $('wake').onclick = () => { unlock(); $('wake').hidden = true; document.documentElement.requestFullscreen?.().catch(() => {}); tune() }
   addEventListener('pointerdown', () => { unlock(); setTimeout(tune, 200) }); document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.onclick = () => { key(b.dataset.k!); b.blur() }); document.querySelectorAll<HTMLElement>('[data-g]').forEach(b => b.onclick = () => { intro(b.dataset.g as Game); b.blur() })
   addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; unlock(); setTimeout(tune, 200); $('wake').hidden = true; const k = e.key === ' ' ? 'enter' : e.key.toLowerCase(); const clips = mode === 'intro' && $('off').hidden; if (clips && k === 'enter' && (e.target as Element).closest?.('button')) return /* it clicks by itself */; if (k === 'enter' || k.startsWith('arrow')) e.preventDefault(); if (clips || !keys.key(k)) key(k) })
@@ -71,6 +74,8 @@ export async function start() {
   void loadPhysics()
   ;(window as any).fs = { phones, people, timing, get view() { return view }, get check() { return check }, get how() { return how }, get idle() { return idle }, get mode() { return mode }, get game() { return game }, link, key, stage, bodies, locals }
 }
+/** a TV that a phone started has nobody to click for it. Some may refuse, and then the game is quiet. */
+let asked = 0; const sound = () => { if (!audible() && asked++ < 5) try { unlock() } catch {} tune() }
 const tune = () => music((mode === 'lobby' || mode === 'intro') && !quiet)
 function key(k: string) {
   const g = ORDER[+k - 1]; if (g) intro(g); else if (k === 'enter') mode === 'intro' ? press('next') : mode === 'end' ? intro(game) : mode === 'lobby' ? intro(game) : mode === 'play' && view?.skip?.()
@@ -151,7 +156,7 @@ function choose(p: Phone, c: string) {
 }
 function sweep() {
   const t = now(), all = [...phones.values()], here = playing(), out = (p: Phone) => !p.on || asleep(p); if (mode !== 'play' && mode !== 'intro') for (const p of all) if (!p.on && t - p.goneAt > 45000) forget(p.id) // the clips star whoever was here when they began, and wait as long as it takes
-  if ((mode === 'play' || mode === 'intro') && (here.every(p => !p.on) || here.every(out) && !all.every(out) /* someone who isn't in it is waiting */)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (mode === 'intro') how?.meet(active()); if (audible()) $('wake').hidden = true
+  if ((mode === 'play' || mode === 'intro') && (here.every(p => !p.on) || here.every(out) && !all.every(out) /* someone who isn't in it is waiting */)) { emptyT ||= t; if (t - emptyT > 60000) lobby() } else emptyT = 0; if (mode === 'intro') how?.meet(active()); if (audible()) $('wake').hidden = true; if (CAST) { if (all.length) sound(); tend(t, all.filter(p => p.on).length, Math.max(0, ...all.map(p => p.touched)), mode === 'lobby' || mode === 'end') }
 }
 
 /* ---------- moving between screens ---------- */
