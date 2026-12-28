@@ -32,7 +32,7 @@ export class CricketView implements Sport {
     const C = this.C, mine = this.x.people.filter(p => p.phone === phone); if (!mine.length) return null
     return (mine.find(p => p.id === C.batter.id) ?? mine.find(p => p.id === C.chance?.f.owner) ?? mine.find(p => p.id === C.bowler) ?? mine.find(p => C.fielders.some(f => f.owner === p.id)) ?? mine[0]).id
   }
-  private now() { return performance.now() - this.held }
+  private now() { return this.x.now() - this.held }
   swing(id: string, T: number, n: number, t: number) { if (this.rep) return; const C = this.C; C.swing(id, T - this.held, n, t - this.held); if (C.bowler === id && C.phase === 'runup' && !C.arm) this.x.reply(id, { hit: false, say: 'Wait for the green' }) }
   confirm(id: string, n: number, T: number, power: number, rise: number) { if (!this.rep) this.C.confirm(id, n, T - this.held, power, rise) }
   press(id: string, T: number) { this.rep ? this.skip() : this.C.tap(id, T - this.held) }
@@ -207,7 +207,7 @@ const hits = C.binAt - 45 // the rules wait a moment for a late swing before cal
   }
   /** back to the game, with the clock picking up just before the next ball */
   private live() {
-    const go = () => { if (!this.rep) return; const S = this.x.stage; this.tape.show(this.tape.last); this.rep = null; S.pace = 1; S.tidy(); for (const i of this.broken) S.yard.panes[i].visible = false; this.held = performance.now() - Math.max(this.frozen, this.C.until - 350); this.back = true }
+    const go = () => { if (!this.rep) return; const S = this.x.stage; this.tape.show(this.tape.last); this.rep = null; S.pace = 1; S.tidy(); for (const i of this.broken) S.yard.panes[i].visible = false; this.held = this.x.now() - Math.max(this.frozen, this.C.until - 350); this.back = true }
     this.x.wipe(go)
   }
   private camera(t: number, b: P3 | null, holder: Fielder | 'dog' | null) {

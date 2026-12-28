@@ -45,7 +45,7 @@ export class CrokinoleView implements Sport {
   }
 
   private on(e: CrokEvent) {
-    const x = this.x, S = x.stage, t = performance.now(), G = () => this.crok
+    const x = this.x, S = x.stage, t = x.now(), G = () => this.crok
     if (e.type === 'round') { this.gone.clear(); this.left.clear(); this.last = null; queueMicrotask(() => { const R = G().rounds; x.say(R > 1 ? `Round ${e.n + 1}` : 'Crokinole', e.n && e.n === R - 1 ? 'Last one. Points add up.' : R > 1 ? 'Points add up over the rounds' : 'Most points on the board wins', 1500) }) }
     if (e.type === 'turn') { this.turnT = t; this.quiet = 0; for (const [k, g] of this.gone) if (g.how !== 'out' || t - g.t > 9000) this.gone.delete(k); const many = G().players.filter(p => !p.bot).length > 1, rule = G().marks ? 'Hit one of theirs, or yours comes off' : 'Reach the middle ring, or it comes off', k = e.p.id + rule, fresh = !e.p.bot && !this.told.has(k) /* each rule once, when it first matters to them */; if (fresh) this.told.add(k); if (!e.p.bot && many) x.say(e.p.name, fresh ? rule : e.p.left === 1 ? 'Last disc' : `${e.p.left} discs left`, fresh ? 2000 : 1100); else if (fresh) x.say('', rule, 2600) }
     if (e.type === 'flick') { this.flickT = t; this.hit = 0; sfx.flick(e.power); x.reply(e.p.id, { hit: true, snd: 'flick', power: e.power, buzz: Math.round(18 + e.power * 45) }); const n = G().want; x.log({ flick: { id: e.p.id, p: +e.power.toFixed(2), want: n && +n.p.toFixed(2), place: +G().place.toFixed(2), aim: +G().aim.toFixed(3) } }) }

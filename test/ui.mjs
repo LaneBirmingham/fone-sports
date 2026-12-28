@@ -1,6 +1,6 @@
 // The strength cards up close, at the moments that matter: node test/ui.mjs golf|crokinole|cricket
 import { rig, sleep } from './rig.mjs'; const g = process.argv[2] ?? 'golf', R = await rig({ port: { golf: 8971, crokinole: 8972, cricket: 8973 }[g] + 30, out: 'test/out/ui-' + g, phones: g === 'cricket' ? 2 : 1 }), { tv, phones: [ph] } = R; await sleep(600)
-await tv.keyboard.press({ golf: '4', crokinole: '5', cricket: '1' }[g]); await tv.waitForFunction(() => fs.mode === 'intro'); await sleep(700); await tv.keyboard.press('Enter'); await tv.waitForFunction(() => fs.mode === 'play')
+await tv.keyboard.press({ golf: '4', crokinole: '5', cricket: '1' }[g]); await tv.waitForFunction(() => fs.mode === 'intro'); await sleep(700); await tv.keyboard.press('s'); await tv.waitForFunction(() => fs.mode === 'play')
 if (g === 'golf') for (let i = 0; i < 3; i++) {
   await tv.waitForFunction(() => fs.view?.links?.phase === 'aim', null, { timeout: 30000 }); await sleep(500); await R.press(ph); const [p, c, lo] = await tv.evaluate(() => [fs.view.links.need.p, fs.view.links.who.club, fs.view.links.need.lo]); await sleep(300)
   await R.club(ph, Date.now() + 1500, i ? p : lo * .5, c, 0); await sleep(1180); await R.shot(`${i}-back`); await R.shot(`p-${i}-back`, ph); await sleep(520); await R.shot(`${i}-hit`); await tv.waitForFunction(() => fs.view.links.phase === 'show', null, { timeout: 15000 }); await R.shot(`${i}-show`)

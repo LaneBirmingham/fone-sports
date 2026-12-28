@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { TAP } from '../detect'
 import { Golf, HOLES, QUICK, CLUBS, BALL, under, signed, strength, reach, type Club, type GolfEvent, type Golfer, type Bump } from '../sports/golf-rules'
 import { sfx } from '../sound'
 import { V, clamp, lerp, sph, type P3 } from './build'
@@ -50,7 +51,7 @@ class Round {
   }
 
   private on(e: GolfEvent) {
-    const x = this.x, S = x.stage, t = performance.now(), me = () => this.G.who.id
+    const x = this.x, S = x.stage, t = x.now(), me = () => this.G.who.id
     if (e.type === 'hole') { queueMicrotask(() => this.view.dress(this.G.n)); this.sinkT = -1e9; this.trail.fade(); if (this.v === 0) queueMicrotask(() => x.say(e.hole.name, `Hole ${e.n + 1}, par ${e.hole.par}`, 2400)) }
     if (e.type === 'turn') { this.look.on = this.look.shown = false; this.turnT = t; this.strikeT = this.practT = -1e9; this.back = 0; this.lean = 1; this.lastB = null; this.fresh = true; this.quiet = 0; this.trail.fade(); if (this.people.length > 1) this.say(e.g.name, e.g.strokes ? `Shot ${e.g.strokes + 1}` : 'On the tee', 1300); else if (!e.g.strokes) this.say('', this.G.hole.tip, 2200) }
     if (e.type === 'club') { sfx.tick() }
@@ -128,7 +129,7 @@ class Round {
     const from = G.from, m: P3 = [lerp(from[0], b[0], .8), 0, lerp(from[2], b[2], .8)]; this.shot(off(m, a, -3.6, .7, 2.2 + b[1] * .35), [b[0], b[1] * .85 + .2, b[2]], 42, 260)
   }
   /** how hard would turn out all right from here, with a bit of slack */
-  private get zone() { const G = this.G; if (!this.x.guides || G.phase !== 'aim' && G.phase !== 'walk') return null; const n = G.need; return { p: n.p, lo: Math.min(n.lo, n.p - .035), hi: Math.max(n.hi, n.p + .035) } }
+  private get zone() { const G = this.G; if (!this.x.guides || G.phase !== 'aim' && G.phase !== 'walk') return null; const n = G.need, lo = Math.max(strength(G.who.club, TAP), Math.min(n.lo, n.p - .035)) /* never less than counts as a swing */, p = Math.max(n.p, lo); return { p, lo, hi: Math.max(n.hi, p + .035) } }
   /** a ring on the grass where it would finish, that moves out as the club goes back */
   private landing(t: number) {
     const G = this.G, z = this.zone, pract = t - this.practT < 1200, k = pract ? this.practP : this.top, m = this.mark; m.visible = !!z && G.phase === 'aim' && k > .025; if (!m.visible) return
@@ -163,7 +164,7 @@ export class GolfView implements Sport {
     sets.forEach((p, i) => this.rounds.push(new Round(x, p, i, sets.length, this.holes, t, this))); this.dress(0); S.each = (cam, n) => this.each(cam, n)
   }
   /** the round tests and clips look at */ get links() { return this.rounds[0].G }
-  get over() { return this.rounds.every(r => r.G.phase === 'over') && performance.now() - this.endT > 900 } private endT = 0
+  get over() { return this.rounds.every(r => r.G.phase === 'over') && this.x.now() - this.endT > 900 } private endT = 0
   private of(id: string) { return this.rounds.find(r => r.has(id)) }
   actor(phone: string) { for (const r of this.rounds) { const a = r.actor(phone); if (a) return a } return null }
   swing(id: string, T: number, n: number, t: number) { this.of(id)?.G.swing(id, n, T, t) }
@@ -178,7 +179,7 @@ export class GolfView implements Sport {
   tick(t: number, dt: number) {
     const x = this.x, S = x.stage, R = this.rounds; for (const r of R) r.tick(t, dt)
     // Nobody plays the next hole until everyone has finished this one.
-    if (R.every(r => r.idle)) { if (!this.restT) { this.restT = t; if (R.length > 1 && R[0].G.phase === 'wait') this.standings() } if (R[0].G.phase === 'over') this.endT ||= t; else if (!this.going && t - this.restT > (R.length > 1 ? 1900 : 0)) { this.going = true; x.wipe(() => { const now = performance.now(); this.going = false; this.restT = 0; for (const r of R) r.resume(now); for (const v of S.views) v.cut() }) } }
+    if (R.every(r => r.idle)) { if (!this.restT) { this.restT = t; if (R.length > 1 && R[0].G.phase === 'wait') this.standings() } if (R[0].G.phase === 'over') this.endT ||= t; else if (!this.going && t - this.restT > (R.length > 1 ? 1900 : 0)) { this.going = true; x.wipe(() => { const now = x.now(); this.going = false; this.restT = 0; for (const r of R) r.resume(now); for (const v of S.views) v.cut() }) } }
     const L = this.laid!, h = HOLES[this.holes[this.laidN]], G = R[0].G, a = Math.atan2(h.cup[0] - h.tee[0], h.tee[1] - h.cup[1]), cup: P3 = [h.cup[0], 0, h.cup[1]]
     if (L.mat) { const k = t - this.boingT, s = k < 700 ? Math.sin(k / 42) * Math.exp(-k / 170) : 0; L.mat.position.y = .76 - s * .22 } L.flag.rotation.z = t - this.flagT < 600 ? Math.sin((t - this.flagT) / 30) * .12 * Math.exp(-(t - this.flagT) / 160) : 0
     const d = h.things.find(q => q.k === 'dog'); this.dog.g.visible = !!d; if (d) { const up = t - this.dogT < 4200; this.dog.set(d.x, d.z, up ? Math.atan2(R[0].spot[0] - d.x, R[0].spot[2] - d.z) : 1.2, 0, t, !up) }
@@ -192,7 +193,7 @@ export class GolfView implements Sport {
   }
   /** each view sees its own aim line, and nobody else's back */
   private each(cam: T.PerspectiveCamera | null, n: number) {
-    const R = this.rounds, seen: P3[] = [], free = (p: T.Vector3) => { const ok = !cam || !seen.some(q => over(cam, p, q) || over(cam, V(...q), [p.x, 0, p.z])); if (ok) seen.push([p.x, 0, p.z]); return ok } /* one in front of another is a muddle */, own = R[n] && this.x.body(R[n].G.who.id).g.position, me: P3 | null = own ? [own.x, 0, own.z] : null, party = !!R[n]?.party, gone: T.Vector3[] = [], at = R[n]?.spot, G = R[n]?.G, aim = !!G && !party && (G.phase === 'aim' || G.phase === 'walk' || G.phase === 'hit' || G.phase === 'show' || G.phase === 'roll' && G.who.club === 'putter'), close = (b: { g: T.Object3D }) => !!me && Math.hypot(b.g.position.x - me[0], b.g.position.z - me[2]) < .75 /* two people putting from the same spot */; R.forEach((r, i) => { r.draw(cam, i === n); const b = this.x.body(r.G.who.id), on = r.G.phase !== 'tour' && (!cam || i === n || R[n] && !r.blocks(cam, R[n].spot) && !close(b) && !((aim || party) && over(cam, b.g.position, me!)) && !(party && stands(cam, b.g.position, me!)) && (i === n || !(aim || party) || free(b.g.position))); b.g.visible = b.item.visible = on; if (cam && !on) gone.push(b.g.position) }); for (const b of this.crowd) { const on = !cam || !(party && (close(b) || over(cam, b.g.position, me!) || stands(cam, b.g.position, me!, 1.7) || !free(b.g.position))) && (!aim || b.g.position.distanceTo(cam.position) > Math.hypot(at![0] - cam.position.x, cam.position.y, at![2] - cam.position.z) + .3 && !stands(cam, b.g.position, at!) && !stands(cam, b.g.position, [G!.hole.cup[0], 0, G!.hole.cup[1]])); b.g.visible = b.item.visible = on; if (cam && !on) gone.push(b.g.position) } blobs.mask(gone); if (cam && this.laid) { const L = this.laid; flutter(L, cam, performance.now()); L.flag.visible = cam.position.distanceTo(L.flag.position) > 3.3 && !party /* never across a face */ }
+    const R = this.rounds, seen: P3[] = [], free = (p: T.Vector3) => { const ok = !cam || !seen.some(q => over(cam, p, q) || over(cam, V(...q), [p.x, 0, p.z])); if (ok) seen.push([p.x, 0, p.z]); return ok } /* one in front of another is a muddle */, own = R[n] && this.x.body(R[n].G.who.id).g.position, me: P3 | null = own ? [own.x, 0, own.z] : null, party = !!R[n]?.party, gone: T.Vector3[] = [], at = R[n]?.spot, G = R[n]?.G, aim = !!G && !party && (G.phase === 'aim' || G.phase === 'walk' || G.phase === 'hit' || G.phase === 'show' || G.phase === 'roll' && G.who.club === 'putter'), close = (b: { g: T.Object3D }) => !!me && Math.hypot(b.g.position.x - me[0], b.g.position.z - me[2]) < .75 /* two people putting from the same spot */; R.forEach((r, i) => { r.draw(cam, i === n); const b = this.x.body(r.G.who.id), on = r.G.phase !== 'tour' && (!cam || i === n || R[n] && !r.blocks(cam, R[n].spot) && !close(b) && !((aim || party) && over(cam, b.g.position, me!)) && !(party && stands(cam, b.g.position, me!)) && (i === n || !(aim || party) || free(b.g.position))); b.g.visible = b.item.visible = on; if (cam && !on) gone.push(b.g.position) }); for (const b of this.crowd) { const on = !cam || !(party && (close(b) || over(cam, b.g.position, me!) || stands(cam, b.g.position, me!, 1.7) || !free(b.g.position))) && (!aim || b.g.position.distanceTo(cam.position) > Math.hypot(at![0] - cam.position.x, cam.position.y, at![2] - cam.position.z) + .3 && !stands(cam, b.g.position, at!) && !stands(cam, b.g.position, [G!.hole.cup[0], 0, G!.hole.cup[1]])); b.g.visible = b.item.visible = on; if (cam && !on) gone.push(b.g.position) } blobs.mask(gone); if (cam && this.laid) { const L = this.laid; flutter(L, cam, this.x.now()); L.flag.visible = cam.position.distanceTo(L.flag.position) > 3.3 && !party /* never across a face */ }
   }
   private all() { return this.rounds.flatMap(r => r.G.players.map(g => ({ g, G: r.G, vs: r.G.vs(g) }))).sort((a, b) => a.vs - b.vs) }
   private standings() { const r = this.all(), d = r[1].vs - r[0].vs; this.x.say('', d ? `${r[0].g.name} leads by ${d}` : `${r[0].g.name} and ${r[1].g.name} are level`, 1700) }

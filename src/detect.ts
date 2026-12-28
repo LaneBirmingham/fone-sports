@@ -67,19 +67,28 @@ export class Gentle {
 }
 
 /* ---------- golf: gentle swings, so speed can't decide ---------- */
+/** as little as a tap-in needs, degrees back. Anything less could be a shaky hand, so nothing on the screen or in the hand asks for less. */
+export const TAP = 13
+/** A swing comes down at 4 to 11 times its backswing a second, going by real ones; a club being put down manages 2.3 at most. */
+const BRISK = 3
+/** People let go up to a second before they hit, so a club that's back stays live this long after, ms. */
+const SLIP = 1500
 /** A club goes back, then comes through. The ball is struck as the phone gets back to where it started, however slowly it's moving,
  *  so a tap-in and a full swing are the same movement. Only the gyro is used, so any grip works. */
 export class ClubSwing {
   /** degrees taken back from where it was resting, and how fast it's turning */
   back = 0; speed = 0
   /** how far back this swing went, which is how hard it hits. It stays put on the way down. */ get far() { return this.phase === 'down' || this.phase === 'thru' ? this.top : this.back }
-  private thumb = false; private low = 0
+  /** the last one that came to nothing: why, how far back it had been and how fast it came down. Whoever has said so clears it. */ lost: { why: 'let go' | 'put down' | 'no thumb'; back: number; peak: number } | null = null
+  private thumb = false; private low = 0; private off = -1e9; private from = 0
   private v: Vec = [0, 0, 0]; private u: Vec = [0, 0, 0]; private top = 0; private last = 0; private still = 0; private stall = 0; private peak = 0; private tPeak = 0; private tFire = -1e9; private real = false
   phase: 'set' | 'back' | 'down' | 'thru' | 'done' = 'set'
   private zero() { this.v = [0, 0, 0]; this.top = this.back = this.still = this.stall = this.peak = 0; this.phase = 'set'; this.real = false }
-  /** min: the slowest swing that counts, deg/s. held: a thumb is down. Without one it's a practice swing, and nothing is returned. */
-  push(t: number, g: Vec, held: boolean, min = 60): SwingEvent | null {
-    const dt = Math.min(50, Math.max(0, t - this.last)) / 1000, m = len(g); if (held && !this.thumb && m < 90 && (this.phase === 'set' || this.phase === 'back')) this.zero(); this.thumb = held // the thumb goes down: this is where the swing starts from
+  /** min: the slowest swing that counts, deg/s. touch: a thumb is down. Without one it's a practice swing, and nothing is returned. Letting go calls the swing off, but only once it's clear no swing is coming. */
+  push(t: number, g: Vec, touch: boolean, min = 60): SwingEvent | null {
+    if (touch) this.off = t; const gone = t - this.off, held = gone < 320, dt = Math.min(50, Math.max(0, t - this.last)) / 1000, m = len(g)
+    if (this.real && gone > SLIP && (this.phase === 'back' || this.phase === 'down' && this.peak < min)) { this.no('let go'); this.real = false }
+    if (held && !this.thumb && m < 90 && (this.phase === 'set' || this.phase === 'back' || this.phase === 'down' && this.peak < min)) this.zero(); this.thumb = held // the thumb goes down: this is where the swing starts from, even if it was easing back from a practice one
     this.last = t; this.speed = m; this.still = m < 13 ? this.still + dt : 0
     for (let i = 0; i < 3; i++) this.v[i] += g[i] * dt
     const ext = len(this.v), rate = g[0] * this.u[0] + g[1] * this.u[1] + g[2] * this.u[2]
@@ -88,16 +97,16 @@ export class ClubSwing {
     }
     if (this.phase === 'back') {
       if (ext > this.top) { this.top = ext; this.u = this.v.map(x => x / ext) as Vec } this.back = ext; if (m > this.peak) { this.peak = m; this.tPeak = t }
-      if (this.still > (held && ext > 25 ? 3 : .9)) { this.zero(); return null } // a new way of standing. Holding it at the top to judge it is fine for longer.
+      if (this.still > ((this.real || held) && this.top >= TAP ? 8 : .9)) { this.zero(); return null } // a new way of standing. With a thumb down it's someone judging it at the top, so they get longer.
       if (this.peak > 700 && m < this.peak * .8) { this.top = Math.min(118, this.peak / 9); return this.fire(t, held, min) } // straight through with no backswing: a whack is a whack
-      if (rate < -20 && ext < this.top * .96) { if (this.top < 11) { if (ext < 6) this.zero(); return null } this.phase = 'down'; this.peak = 0; this.stall = this.low = 0; this.real ||= held }
+      if (rate < -20 && ext < this.top * .96) { if (this.top < 11) { if (ext < 6) this.phase = 'set' /* still measured from the same place, or going on through would pass for a backswing */; return null } this.phase = 'down'; this.from = this.top; this.peak = 0; this.stall = this.low = 0; this.real ||= held }
       return null
     }
     if (this.phase === 'down') {
       const s = this.back = Math.max(0, this.v[0] * this.u[0] + this.v[1] * this.u[1] + this.v[2] * this.u[2]); if (m > this.peak) { this.peak = m; this.tPeak = t }
       this.low += dt; if (this.peak < min && this.low > .3) this.top = s // easing it back down, having gone too far
       this.stall = -rate < 8 ? this.stall + dt : 0; if (this.stall > .15) { if (s > this.top * .3) { this.phase = 'back'; this.top = s; this.peak = 0 } else this.zero(); return null }
-      return s + rate * LEAD / 1000 <= this.top * .05 ? this.fire(t, held, min) : null
+      return s + rate * LEAD / 1000 <= this.top * .05 ? this.fire(t, held, Math.max(min, this.from * BRISK)) : null
     }
     if (this.phase === 'thru') {
       this.back = 0; if (m > this.peak) { this.peak = m; this.tPeak = t } if (m > this.peak * .85 && t - this.tFire < 150) return null
@@ -105,7 +114,8 @@ export class ClubSwing {
     }
     this.back = 0; if (this.still > .22 || t - this.tFire > 1500) this.zero(); return null
   }
-  private fire(t: number, held: boolean, min: number): SwingEvent | null { if (this.peak < min) { this.zero(); return null } this.real ||= held; this.phase = 'thru'; this.tFire = t; this.back = 0; return this.real ? { type: 'swing', t, w: this.peak } : null }
+  private no(why: 'let go' | 'put down' | 'no thumb') { const back = Math.max(this.top, this.phase === 'down' ? this.from : 0); if (back >= TAP) this.lost = { why, back, peak: this.peak } }
+  private fire(t: number, held: boolean, min: number): SwingEvent | null { if (this.peak < min) { if (this.real) this.no(t - this.off < 320 ? 'put down' : 'let go'); this.zero(); return null } this.real ||= held; if (!this.real) this.no('no thumb'); this.phase = 'thru'; this.tFire = t; this.back = 0; return this.real ? { type: 'swing', t, w: this.peak } : null }
 }
 
 /** 0 to 1, where .5 is this player's usual swing. Real peaks only vary by about 10%, so spread them out. */
