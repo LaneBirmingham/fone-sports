@@ -4,7 +4,7 @@ import { Batch, V, UP, box, cyl, sph, lerp, clamp, type P3 } from './build'
 import { Rig, bodyMat, type Face, type Look } from './rig'
 import { KEYS, Spring, foot, mix, type Pose } from './motion'
 import { POSE } from './poses'
-import { SKIN, TINT } from '../fit'
+import { SKIN, TINT, TRIM } from '../fit'
 import { blobs } from './yardfx'
 import { SOFT } from './fx'
 export * from './poses'
@@ -19,7 +19,7 @@ const LOCAL_LOOKS: Look[] = [
 export const LOCALS = [['Nan', '#b69ad0'], ['Uncle Baz', '#e8e2d2'], ['Shaz', '#e58fa8'], ['Davo', '#5d6470']].map(([name, color], i) => ({ name, color, look: LOCAL_LOOKS[i] }))
 const SHORTS = ['#24476b', '#e9dcc0', '#3d3a36', '#c9553d', '#e9dcc0', '#33415c', '#e2cfa6', '#c98f4a']
 /** the six digits from the phone, as clothes */
-export function lookOf(f: string): Look { const [s, h, t, hat, e, c] = [...f].map(Number); return { skin: SKIN[s], shorts: SHORTS[c], hair: h ? TINT[t] : undefined, bun: h === 2, tail: h === 3, mullet: h === 4, hat: hat === 1 ? '#f1e4c3' : undefined, cap: hat === 2 ? '#1f6b43' : undefined, bush: hat === 3 ? '#a9774a' : undefined, band: hat === 4 ? '#e4572e' : undefined, shades: e === 1, specs: e === 2 } }
+export function lookOf(f: string): Look { const [s, h, t, hat, e, c] = [...f].map(Number); return { skin: SKIN[s], shorts: SHORTS[c], trim: TRIM[c][0], cut: TRIM[c][1], hair: h ? TINT[t] : undefined, bun: h === 2, tail: h === 3, mullet: h === 4, hat: hat === 1 ? '#f1e4c3' : undefined, cap: hat === 2 ? '#1f6b43' : undefined, bush: hat === 3 ? '#a9774a' : undefined, band: hat === 4 ? '#e4572e' : undefined, shades: e === 1, specs: e === 2 } }
 
 export type SetOpts = {
   x: number; z: number; yaw: number; pose: Pose; dt: number; snap?: boolean; live?: T.Quaternion | null

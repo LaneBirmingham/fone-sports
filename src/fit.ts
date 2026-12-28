@@ -1,6 +1,8 @@
 // What a player looks like, as six digits: skin, hair, hair colour, hat, glasses, shirt. The phone picks it, the big screen dresses it.
 export const SKIN = ['#f0c6a4', '#e2ab80', '#c98a5e', '#a9714a', '#8a5a3c', '#6b4329'], TINT = ['#1c1412', '#5a3a22', '#a55a2a', '#e2b04a', '#dcd8d0', '#d0568a']
 export const SHIRT = ['#d9482b', '#1f7a9e', '#c9800c', '#5f8a2c', '#7a4fa8', '#c2437c', '#1d8374', '#3b4a68']
+/** what goes with each shirt, and where: 0 only the edges, 1 a hoop, 2 two hoops, 3 the shoulders, 4 the sleeves. Two shirts of much the same colour never share a cut */
+export const TRIM: [string, number][] = [['#fff3dc', 1], ['#fff3dc', 4], ['#6b3216', 2], ['#ffe08a', 3], ['#ffc94d', 1], ['#fff3dc', 4], ['#fff3dc', 2], ['#ff9d5c', 3]]
 export const ROWS = [
   { name: 'Skin', n: SKIN.length, colors: SKIN }, { name: 'Hair', n: 5, labels: ['No hair', 'Short', 'Bun', 'Ponytail', 'Mullet'] }, { name: 'Hair colour', n: TINT.length, colors: TINT },
   { name: 'Hat', n: 5, labels: ['No hat', 'Bucket hat', 'Cap', 'Bush hat', 'Headband'] }, { name: 'Glasses', n: 3, labels: ['None', 'Sunnies', 'Glasses'] }, { name: 'Shirt', n: SHIRT.length, colors: SHIRT },
