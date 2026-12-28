@@ -29,3 +29,7 @@ npm run build && npm test      # about four minutes
 - `src/sports/` holds each game's rules, with no graphics, so tests run them directly.
 - `src/tv/` draws it all with three.js. Everything is built in code; there are no model files.
 - `server/` is a small Go relay that introduces phones to the screen.
+
+## Licence
+
+[MIT](LICENSE)
