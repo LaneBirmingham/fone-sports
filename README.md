@@ -25,7 +25,11 @@ Put the ID in a file called `.env`, which git ignores, and build again:
 echo VITE_CAST_APP_ID=XXXXXXXX > .env
 ```
 
-Without one there is no Cast button and nothing is loaded from Google. Some devices go back to their screen saver after ten minutes without a film: `?cast&awake` plays a tiny silent one.
+Without one there is no Cast button and nothing is loaded from Google.
+
+To try it on a TV first, without registering anything, put `VITE_CAST_VIA=dashcast` in `.env` instead. The Cast button then uses [DashCast](https://github.com/madmod/dashcast), a public page for TVs that goes to the address it is sent. It is somebody else's page, so take the setting out again afterwards. Another phone may have to stop the game on the TV before it can start its own.
+
+Some devices go back to their screen saver after ten minutes without a film. `&hold` after `?cast` plays a tiny silent one; in the trial, open the phone's page with `?hold` and it goes along to the TV.
 
 ## Host it
 

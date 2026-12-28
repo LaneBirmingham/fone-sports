@@ -3,8 +3,8 @@ import { ClubSwing, Detector, Gentle, LEAD, Path, type Quat, type SwingEvent, ty
 import { sfx, unlock } from '../sound'
 import { Flick } from '../flick'
 import { ROWS, ok, part, portrait, swap } from '../fit'
-import { APP, ROOM, newRoom } from '../cast'
-import { Caster, could } from './cast'
+import { APP, ROOM, VIA, newRoom } from '../cast'
+import { Caster, HOLD, could } from './cast'
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch {} } }
 const pid = store.get('fs-id') ?? Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('') + 'a0'; store.set('fs-id', pid)
@@ -41,8 +41,8 @@ export async function start(code: string | null) {
 }
 function join(r: string) {
   link?.close(); known = false; room = r
-  const l: PhoneLink = link = new PhoneLink(room, pid, recv, met => { if (l !== link) return; if (link.up !== up) log((up = link.up) ? 'online' : 'offline'); if (link.tv) here = true; else if (here && !dropT) dropT = now(); if (link.tv) dropT = 0; if (met) hello(); paint() })
-  if (stage === 'find' || stage === 'scan') stage = 'tap'; if (tv) history.replaceState(null, '', '?j=' + room) /* so that opening it again comes back here */; since = now(); setTimeout(paint, 2600); paint()
+  const l: PhoneLink = link = new PhoneLink(room, pid, recv, met => { if (l !== link) return; if (link.up !== up) log((up = link.up) ? 'online' : 'offline'); if (link.tv) here = true; else if (here && !dropT) dropT = now(); if (link.tv) dropT = 0; tv?.seen(link.up, link.tv); if (met) hello(); paint() })
+  if (stage === 'find' || stage === 'scan') stage = 'tap'; if (tv) history.replaceState(null, '', '?j=' + room + (HOLD ? '&hold' : '')) /* so that opening it again comes back here */; since = now(); setTimeout(paint, 2600); paint()
 }
 
 /* ---------- a TV started from here ---------- */
@@ -151,7 +151,7 @@ function paint() {
   $('hand').toggleAttribute('hidden', !on && (!waiting || stuck())); $('quit').hidden = !(live && cue.quit); $('quit').textContent = leaving ? 'Tap again to leave' : 'Leave game'
   if (offer) { const [b, t] = { '': ['Play on your TV', 'Tap the button, then pick the TV'], cancel: ['No TV picked', 'Tap the button to try again'], fail: ['The TV didn’t start', 'Check that it’s on and on this Wi-Fi, then try again'], ended: ['The TV has stopped', 'Tap the button to start the game again'], stop: ['Stopped', 'Tap the button to play on a TV again'], old: ['Try another TV', 'Tap the button, then pick one'] }[tv!.why]; set(b, t) }
   else if (waiting && tv!.why === 'old') set('This TV can’t run the game', 'It’s too old for it. Try another TV, or open this page on a computer', 'Stop casting')
-  else if (waiting && stuck()) set('The TV is taking too long', 'It may be too old or slow for the game, or have no internet. Keep waiting, or stop and pick another', 'Stop casting')
+  else if (waiting && stuck()) set('The TV is taking too long', VIA ? 'It may be slow, too old, or busy with another phone’s game. Keep waiting, or stop and pick it again' : 'It may be too old or slow for the game, or have no internet. Keep waiting, or stop and pick another', 'Stop casting')
   else if (waiting && here) set('Waiting for the TV', 'It lost the connection and should soon be back')
   else if (waiting && (stage === 'scan' || stage === 'find')) set('Joining the TV', 'The game is on it already')
   else if (waiting && stage === 'tap') set('Loading on the TV', 'It takes a moment. You can get your phone ready now', 'Tap to play')
@@ -165,7 +165,7 @@ function paint() {
   else if (noting) set(note)
   else if (stage === 'practice') set(holding() ? 'Swing!' : 'Hold and swing', holding() ? 'One big one, like you mean it' : 'Thumb on the screen, tight grip, one good swing')
   else set(cue.big, cue.sub)
-  const ch = live && !(noting && cue.mode !== 'menu') ? [...cue.choices ?? [], ...cue.key === 'lobby' && tv?.state === 'on' ? [{ k: 'uncast', label: stopping ? 'Tap again to stop' : 'Stop casting', sub: 'Ends the game on the TV' }] : []] : [], html = ch.map(c => `<button data-c="${esc(c.k)}" class="${c.on ? 'on' : ''} ${c.k.replace(/\W.*/, '')}">${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('')
+  const ch = live && !(noting && cue.mode !== 'menu') ? [...cue.choices ?? [], ...cue.key === 'lobby' && tv?.held ? [{ k: 'uncast', label: stopping ? 'Tap again to stop' : 'Stop casting', sub: 'Ends the game on the TV' }] : []] : [], html = ch.map(c => `<button data-c="${esc(c.k)}" class="${c.on ? 'on' : ''} ${c.k.replace(/\W.*/, '')}">${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('')
   if (($('choices') as any)._h !== html) { ($('choices') as any)._h = html; $('choices').innerHTML = html } $('choices').hidden = !ch.length; edge()
   $('wear').hidden = !wearing; $('pad').hidden = wearing; if (wearing) wardrobe()
   $('foot').textContent = waiting && !here && (stage === 'practice' || stage === 'nomotion') && !stuck() && tv!.why !== 'old' ? 'The TV is still loading' : stage === 'tap' && keep && !home ? 'How you move and touch this phone is saved, with no names, to make the game better' : link && on && cue.stats ? `${link.direct ? 'Direct link' : 'Through server'}${link.rtt ? `, ${Math.max(1, Math.round(link.rtt / 2))} ms` : ''}` : ''

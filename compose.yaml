@@ -7,6 +7,7 @@ services:
       context: .
       args:
         VITE_CAST_APP_ID: ${VITE_CAST_APP_ID:-}
+        VITE_CAST_VIA: ${VITE_CAST_VIA:-}
     ports:
       - "${PORT:-8095}:8944"
     environment:

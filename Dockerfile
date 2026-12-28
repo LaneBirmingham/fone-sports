@@ -6,7 +6,8 @@ RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
 COPY tsconfig.json vite.config.js index.html ./
 COPY src src
 ARG VITE_CAST_APP_ID=
-RUN VITE_CAST_APP_ID="$VITE_CAST_APP_ID" npm run build
+ARG VITE_CAST_VIA=
+RUN VITE_CAST_APP_ID="$VITE_CAST_APP_ID" VITE_CAST_VIA="$VITE_CAST_VIA" npm run build
 
 FROM golang:1.26-alpine AS relay
 WORKDIR /src
