@@ -2,12 +2,12 @@
 import assert from 'assert'; import { Level, HOME, TV } from '../src/tv/level.ts'
 let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647
 /** cpu: ms of work a frame. gpu: ms for the best picture there is (the share of each step is not quite what the finder expects). sync: ms between two pictures of the screen. stuck: ms lost to something the page can't see. timer: whether the graphics time can be read. calm: when a change goes unnoticed. */
-function machine({ tv = true, cpu = 5, gpu = 10, sync = 1000 / 60, timer = true, noise = .12, secs = 60, screen = 1080, calm = () => true, shadows = 3, wrong = 1, stuck = 0, later }) {
+function machine({ tv = true, cpu = 5, gpu = 10, sync = 1000 / 60, timer = true, noise = .12, secs = 60, screen = 1080, fake /* what the driver says instead of the truth */, slowly = 0 /* s: how long everything takes three times as long, as while the page loads */, calm = () => true, shadows = 3, wrong = 1, stuck = 0, later }) {
   const L = new Level(tv, screen), log = []; let t = 0, n = 0, late = 0, frames = 0
   while (t < secs * 1000) {
     if (later && t > later.at * 1000) { ({ cpu = cpu, gpu = gpu } = later) }
-    const c = (cpu + (L.step.sun === 2 ? shadows : 0)) * (1 + (rnd() - .5) * noise), k = L.step.cost, top = L.steps.at(-1).cost, g = gpu * (k / top) ** wrong * (1 + (rnd() - .5) * noise) * (rnd() < .01 ? 2 : 1), aim = L.aim(sync), gap = Math.ceil(Math.max(c, g, stuck, aim - sync * .5) / sync - 1e-6) * sync; t += gap; frames++; if (t > (secs - 15) * 1000 && gap > aim * 1.3) late++
-    if (L.feed({ gap, busy: c, gpu: timer && n++ % 3 === 0 ? g : null }, sync, calm(t))) log.push({ t: +(t / 1000).toFixed(1), at: L.step.name, half: L.half, why: L.why })
+    const load = t < slowly * 1000 ? 3 : 1, c = load * (cpu + (L.step.sun === 2 ? shadows : 0)) * (1 + (rnd() - .5) * noise), k = L.step.cost, top = L.steps.at(-1).cost, g = load * gpu * (k / top) ** wrong * (1 + (rnd() - .5) * noise) * (rnd() < .01 ? 2 : 1), aim = L.aim(sync), gap = Math.ceil(Math.max(c, g, stuck, aim - sync * .5) / sync - 1e-6) * sync; t += gap; frames++; if (t > (secs - 15) * 1000 && gap > aim * 1.3) late++
+    if (L.feed({ gap, busy: c, gpu: timer && n++ % 3 === 0 ? fake ?? g : null }, sync, calm(t))) log.push({ t: +(t / 1000).toFixed(1), at: L.step.name, half: L.half, why: L.why })
   }
   return { L, log, last: log.at(-1)?.t ?? 0, late: late / frames, name: L.step.name }
 }
@@ -26,6 +26,23 @@ r = see('TV: a screen of 50 a second', { cpu: 15, gpu: 45, sync: 20 }); assert.e
 r = see('TV: a screen of 720 lines', { cpu: 9, gpu: 14, screen: 720 }); assert.equal(r.name, '720p'); assert.equal(r.L.steps.length, 4)
 r = see('TV: gets hot after half a minute', { cpu: 15, gpu: 26, secs: 120, later: { at: 30, gpu: 90 } }); assert(TV.findIndex(s => s.name === r.name) < 3); assert(r.log.length <= 4)
 
+r = see('TV: slow graphics, time unknown, in play', { cpu: 15, gpu: 110, timer: false, calm: t => t % 9000 > 7500 }); assert(TV.findIndex(s => s.name === r.name) < 3, 'a change that has to wait for a quiet moment still comes')
+r = see('TV: slow graphics, timer says next to nothing', { cpu: 12, gpu: 110, fake: .02 }); assert(TV.findIndex(s => s.name === r.name) < 3, 'not believed'); assert(r.late < .1)
+r = see('TV: fast, timer says nonsense', { cpu: 9, gpu: 14, fake: 400 }); assert(TV.findIndex(s => s.name === r.name) >= 3)
+r = see('TV: less than three pictures a second', { cpu: 30, gpu: 1700 }); assert.equal(r.name, '540p bare', 'that slow is still a frame')
+r = see('TV: a slow start, then fine', { cpu: 9, gpu: 14, slowly: 1.5, timer: false }); assert(TV.findIndex(s => s.name === r.name) >= 3, 'not judged by how it loaded')
+r = see('TV: a slower start', { cpu: 14, gpu: 26, slowly: 6, timer: false, secs: 120 }); assert(TV.findIndex(s => s.name === r.name) >= 3, 'gets another chance')
+
+// ---- the graphics gave up
+{ const L = new Level(true), at = L.at; L.fail(); assert(L.at === at - 1 && L.half, 'a TV device comes back lower'); for (let i = 0; i < 9000; i++) L.feed({ gap: 33.3, busy: 3, gpu: 2 }, 16.67, true); assert.equal(L.at, at - 1, 'and stays there'); L.fail(); assert.equal(L.at, 0); const H = new Level(false), full = H.at; H.fail(); assert.equal(H.at, full, 'a computer that slept comes back as it was'); H.fail(); assert.equal(H.at, 0) }
+
+// ---- the screen's beat, which everything above takes as given
+{ const { Clock } = await import('../src/tv/clock.ts'), real = performance.now; let T = 0; performance.now = () => T
+  /** js: ms of work a frame. jit: how unevenly the browser tells the time */
+  const beat = (hz, js, jit = 0) => { const c = new Clock({ getExtension: () => null }), v = 1000 / hz; c.bell.port1.close(); let free = 0; for (let t = 0; t < 12000;) { t = Math.ceil(Math.max(t + .001, free) / v) * v; T = t; free = t + .3; if (c.due(t + (rnd() - .5) * jit, new Level(true).aim(c.sync))) c.js = js, free = t + js } return c.sync }
+  const aim = s => new Level(true).aim(s); for (const hz of [24, 30, 50, 60, 120]) for (const js of [4, 12, 22]) { const want = aim(1000 / hz), got = aim(beat(hz, js)); assert(Math.abs(got - want) < 1.5, `a screen of ${hz} with ${js} ms of work: every ${got}, not ${want}`) }
+  for (const hz of [50, 60]) for (const js of [6, 12, 22]) for (let i = 0; i < 20; i++) { const want = aim(1000 / hz), got = aim(beat(hz, js, 5)); assert(Math.abs(got - want) < 3, `unevenly told, ${hz} with ${js}: every ${got}, not ${want}`) } performance.now = real; console.log('screens of 24, 30, 50, 60 and 120 a second are told apart, also by a busy machine') }
+
 // ---- computers. gpu is for today's full picture
 r = see('computer: strong', { tv: false, cpu: 4, gpu: 6 }); assert.equal(r.name, 'full'); assert.equal(r.log.length, 0)
 r = see('computer: graphics too slow', { tv: false, cpu: 5, gpu: 34 }); assert.notEqual(r.name, 'full'); assert(r.last < 5 || r.log.length < 4); assert.equal(r.L.half, false)
@@ -41,4 +58,4 @@ let most = 0; for (let i = 0; i < 400; i++) { const tv = rnd() < .6, o = { tv, c
 // ---- everyone at once, or taking turns
 { const weak = machine({ cpu: 20, gpu: 85 }).L, strong = machine({ cpu: 7, gpu: 14 }).L, home = new Level(false); assert(!weak.can(4) && !weak.can(2), 'too heavy: they take turns'); assert(strong.can(4) && strong.can(2)); assert(home.can(4), 'a computer keeps the split'); assert(!new Level(true).can(2), 'nothing known yet') }
 for (const S of [TV, HOME]) assert(S.every((s, i) => !i || s.cost > S[i - 1].cost), 'each step costs more than the one below')
-console.log('ok')
+console.log('ok'); process.exit(0)
