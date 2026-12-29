@@ -3,7 +3,7 @@ import { YARD } from '../sports/yard-size'
 import { sfx } from '../sound'
 import type { Object3D } from 'three'
 import { V, clamp, ease, lerp, type P3 } from './build'
-import { POSE, LOCALS, DELIVERY, Dog, Person, batting, waiting, bob, clap, clip, jump, mix, pump, throwing, tweak, type Face, type Pose } from './person'
+import { POSE, LOCALS, DELIVERY, Dog, Person, batting, waiting, bob, clap, clip, jump, mix, pump, throwing, tweak, type Face, type Pose, rue, sway } from './person'
 import { Stroke, glide, track } from './motion'
 import { Replay, Tape } from './replay'
 import { blobs } from './yardfx'
@@ -147,9 +147,9 @@ export class CricketView implements Sport {
     let pose: Pose = POSE.guard, yaw = Math.PI / 2, snap = false, act = '', face: Face = 'calm', two = true, look: P3 | null = ball, hit = null as { p: P3; at: number; w: number } | null, show = null as typeof live
     if (moving) { pose = POSE.rest; yaw = Math.atan2(bs.dx, bs.dz); two = false; act = 'run'; face = running ? 'effort' : 'calm'; if (low) pose = POSE.slide; if (running) look = null }
     else if (swinging) { pose = batting(su, this.stroke.before, clamp(C.phase === 'flight' ? 0 : C.shotAngle / 60, -1, 1), this.loft, this.stroke.from!); snap = true; act = 'swing' + Z.from; face = su < 260 ? 'effort' : 'ooh'; if (Z.p) hit = { p: Z.p, at: .5, w: this.stroke.grip(t) } }
-    else if (out) { pose = bob(POSE.slump, t, .01, 300); yaw = .5; two = false; act = 'out'; face = 'sad'; look = null } else if (this.bigT > 0) { const k = t - this.bigT; pose = k < 700 || k % 2400 > 1300 ? bob(POSE.salute, t, .02, 120) : jump(POSE.salute, k); yaw = .3; two = false; act = 'big' + (k < 700 || k % 2400 > 1300); face = 'grin'; look = null } else if (C.phase === 'play' || C.phase === 'dead') { pose = bob(POSE.lean, t); two = false; act = 'watch'; face = 'smile'; yaw = Math.PI / 2 + .5 }
+    else if (out) { pose = rue(POSE.slump, t); yaw = .5; two = false; act = 'out'; face = 'sad'; look = null } else if (this.bigT > 0) { const k = t - this.bigT; pose = k < 700 || k % 2400 > 1300 ? tweak(bob(POSE.salute, t, .02, 120), { hr: [0, Math.sin(t / 105) * .07, 0] }) : jump(POSE.salute, k); yaw = .3; two = false; act = 'big' + (k < 700 || k % 2400 > 1300); face = 'grin'; look = null } else if (C.phase === 'play' || C.phase === 'dead') { pose = bob(POSE.lean, t); two = false; act = 'watch'; face = 'smile'; yaw = Math.PI / 2 + .5 }
     else {
-      const fly = C.phase === 'flight' ? t - C.tc : -1e4; this.lifted = lerp(this.lifted, live ? ease((V(0, 1, 0).applyQuaternion(live).y + .5) / 1.1) : ease((fly + 600) / 450), 1 - Math.exp(-dt / 40)); pose = bob(waiting(this.lifted), t, .01, 210); const dip = ease((fly + 900) / 260) * .03; for (const n of ['hip', 'chest', 'head'] as const) pose[n][1] -= dip
+      const fly = C.phase === 'flight' ? t - C.tc : -1e4; this.lifted = lerp(this.lifted, live ? ease((V(0, 1, 0).applyQuaternion(live).y + .5) / 1.1) : ease((fly + 600) / 450), 1 - Math.exp(-dt / 40)); pose = sway(bob(waiting(this.lifted), t, .01, 210), t, ease((-600 - fly) / 500)); const dip = ease((fly + 900) / 260) * .03; for (const n of ['hip', 'chest', 'head'] as const) pose[n][1] -= dip
       if (!live && fly < -1e3) { const tap = Math.max(0, Math.sin(t / 230)) * (Math.sin(t / 1500) > .2 ? 1 : 0); pose.rk = [-.1 - tap * .22, -1, .16]; pose.hr[1] += tap * .03 } // tapping the crease
       show = live; act = 'ready'; face = C.phase === 'break' ? 'calm' : 'focus'; look ??= [this.bow.x, 1.5, this.bow.z]
     }

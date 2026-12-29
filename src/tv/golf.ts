@@ -7,7 +7,7 @@ import { Ribbon } from './stage'
 import { Dashes, blobs } from './yardfx'
 import { lay, flutter, type Laid } from './golfyard'
 import { Curl, Gauge, bent } from './gauge'
-import { ADDRESS, CLUB, Dog, POSE, bob, clap, golfBack, golfThru, jump, pump, tweak, type Face } from './person'
+import { ADDRESS, CLUB, Dog, POSE, bob, clap, golfBack, golfThru, jump, pump, tweak, type Face, rue, sway } from './person'
 import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo, type Who } from './sport'
 
 const store = { get: (k: string) => { try { return +(localStorage.getItem(k) ?? 0) } catch { return 0 } }, set: (k: string, v: number) => { try { localStorage.setItem(k, String(v)) } catch {} } }
@@ -95,12 +95,12 @@ class Round {
     const b0 = G.ball ? G.ball.p : g.p, inn = (G.phase === 'show' || G.phase === 'card' || this.idle) && G.how === 'in', good = inn && g.strokes <= G.hole.par, since = t - G.shownAt
     if (walk < 1) { act = 'walk'; pose = { ...POSE.rest, hr: [-.35, .76, .14], rk: [-.1, -.75, .6] }; look = [G.hole.cup[0], .5, G.hole.cup[1]]; face = 'calm' }
     else if (inn && since > 250) { const k = since - 250; yaw = Math.atan2(Math.sin(a), -Math.cos(a)); /* the camera has come round the front */ pose = good ? g.strokes < G.hole.par && k % 2600 < 1680 ? jump(POSE.cheer, k) : pump(k) : clap(t); act = 'yay' + (good && k % 2600 < 1680); face = good ? 'grin' : 'smile'; look = null }
-    else if (G.phase === 'show' && G.how !== 'rest' && !inn) { pose = bob(G.how === 'pick' ? POSE.slump : POSE.sad, t); act = 'show'; face = 'wince'; look = b0 }
-    else if (struck) { pose = u > 1500 ? bob(putt ? POSE.lean : POSE.hips, t) : golfThru(u, G.power, putt); act = u > 1500 ? 'watch' : 'hit' + this.strikeT; snap = u < 1500; free = u < 1500; face = G.phase === 'roll' ? u < 60 ? 'effort' : 'ooh' : 'calm'; look = u > 170 ? b0 : look }
+    else if (G.phase === 'show' && G.how !== 'rest' && !inn) { pose = rue(G.how === 'pick' ? POSE.slump : POSE.sad, t); act = 'show'; face = 'wince'; look = b0 }
+    else if (struck) { pose = u > 1500 ? sway(putt ? POSE.lean : { ...POSE.hips, hr: [-.35, .76, .14], rk: [-.1, -.75, .6] } /* the club hangs, clear of the face */, t) : golfThru(u, G.power, putt); act = u > 1500 ? 'watch' : 'hit' + this.strikeT; snap = u < 1500; free = u < 1500; face = G.phase === 'roll' ? u < 60 ? 'effort' : 'ooh' : 'calm'; look = u > 170 ? b0 : look }
     else if (pract < 900) { pose = golfThru(pract, this.practP, putt); act = 'practice' + this.practT; snap = free = true; face = 'calm' }
     else { pose = golfBack(this.back, putt); pose = this.back < .03 ? bob(pose, t, .006, 300) : pose; act = 'set'; snap = this.back > .02; free = this.back > .05; w = clamp(1 - this.back * 5, 0, 1) * (1 - this.lean); face = this.back > .15 ? 'effort' : 'focus' }
     const club = putt ? 'putter' : 'club', hitting = struck && u < 45; body.hold(inn && since > 250 ? 'none' : club); if (show) body.show(true); else body.show(false)
-    if (show) body.set({ x: at[0], z: at[2], yaw, pose, dt, snap, act, face, look, free, carry: true, two: !(inn && since > 250) && !(u > 1500 && struck) && G.how !== 'splash' || aiming, hit: act === 'set' && walk === 1 || hitting ? { p: off(from, a, hitting ? u / 45 * .1 : -.17, 0, .07), at: CLUB[club], w: hitting ? 1 : w } : null })
+    if (show) body.set({ x: at[0], z: at[2], yaw, pose, dt, snap, act, face, look, free, carry: true, two: act !== 'walk' && act !== 'show' && !(inn && since > 250) && !(u > 1500 && struck) && G.how !== 'splash' || aiming, hit: act === 'set' && walk === 1 || hitting ? { p: off(from, a, hitting ? u / 45 * .1 : -.17, 0, .07), at: CLUB[club], w: hitting ? 1 : w } : null })
     if (show && (struck && u < 200 && !putt || this.back > .1 && this.was < this.back * full - 4) && x.stage.views.length === 1) body.trace(.45, .84, (a, b) => x.stage.streak(a, b))
     // ---- everyone's ball
     for (const p of G.players) { const m = this.balls.get(p.id)!, live = p === g && !!G.ball && !aiming, pos = live ? G.ball!.p : p.p; m.visible = (p === g ? G.phase !== 'tour' : p.strokes > 0) && !(p.done && !(live && t - this.sinkT < 200)); if (!m.visible) continue; const sink = live && this.sinkT > 0 ? clamp((t - this.sinkT) / 170, 0, 1) : 0; m.position.set(pos[0], pos[1] - sink * .3, pos[2]); m.scale.setScalar(1 - sink * .35)

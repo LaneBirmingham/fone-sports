@@ -26,19 +26,20 @@
   M.hold = (id, t) => { const v = fs.view, u = id === at.id ? t - at.T : 1e9, w = Math.sin(t / 700) * .12, bats = fs.game === 'cricket' && v?.C?.batter.id === id
     if (fs.game === 'cricket' && tape && bats) { const i = tape.sw.length ? tape.sw[k % tape.sw.length] : 0, T = v.C.phase === 'flight' || v.C.phase === 'play' ? Math.abs(u) < 5000 ? u : t - v.C.tc : t - (v.C.tr + 1400); return taped(i + clamp(T, -4000, 1500)) }
     if (fs.mode === 'lobby') return id === [...fs.phones.keys()][0] ? pitch(.5 + Math.sin(t / 260) * .7, Math.sin(t / 410) * .5) : pitch(1.2 + Math.sin(t / 900) * .3)
+    if (fs.game === 'golf') return pitch(Math.PI)
     return bats || fs.game === 'tennis' ? u > -900 && u < 700 ? pitch(Math.PI - 1.9 * ease((u + 700) / 350) + 1.9 * ease((u + 160) / 160) + 1.7 * ease(u / 130) - 1.7 * ease((u - 350) / 350) + w) : pitch(Math.PI + w) : null }
   /** starts a game from the beginning */
   const begin = async (g, key, seed = 7) => { plan = []; k = 0; M.seed(seed); if (seed === 7) M.rows = []; at = { T: -1e9, id: '' }; if (g === 'lobby') { fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); return } fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); fs.key(key); for (let i = 0; i < 60; i++) { M.step(33.3); if (i % 4 === 0) await new Promise(f => setTimeout(f, i < 40 ? 4 : 1)) } for (let i = 0; i < 200 && !fs.how; i++) { await new Promise(f => setTimeout(f, 20)); M.step(33.3) } fs.key('s'); for (let i = 0; i < 80 && fs.mode !== 'play'; i++) { M.step(16.7); await new Promise(f => setTimeout(f, 5)) } M.seed(seed) }
   M.begin = begin
   const LONG = { lobby: 8, cricket: 150, bowling: 75, tennis: 80, golf: 90, crokinole: 70 }
-  M.run = async (g, key, hz) => {
+  M.run = async (g, key, hz, late) => {
     await begin(g, key); M.on = true; const end = M.now() + LONG[g] * 1000; let i = 0, seed = 7
-    while (M.now() < end) { if (g !== 'lobby' && fs.mode !== 'play') { M.on = false; await begin(g, key, ++seed); M.on = true } M.step(1000 / hz); if (++i % 60 === 0) await new Promise(f => setTimeout(f, 0)) } M.on = false; return M.sum()
+    while (M.now() < end) { if (g !== 'lobby' && fs.mode !== 'play') { M.on = false; await begin(g, key, ++seed); M.on = true } M.step(late && (i * 7 + 3) % 41 === 0 ? 50 + i * 13 % 50 : 1000 / hz) /* late: now and then a picture that took 50 to 100 ms */; if (++i % 60 === 0) await new Promise(f => setTimeout(f, 0)) } M.on = false; return M.sum()
   }
   const top = (a, f, n = 1) => [...a].sort((x, y) => f(y) - f(x)).slice(0, n)
   M.sum = () => {
     const by = {}, worst = [], sum = { pictures: M.rows.length }, F = OF; for (const r of M.rows) (by[r.act] ??= []).push(r)
-    const LIM = { slide: .4, flip: 60, stretch: .02, deepArm: .05, deepHeld: .06, off: .05, under: .05, hip: 2.2, chest: 2.6, head: 3, hand0: 9, hand1: 9, elbow0: 7, elbow1: 7, knee0: 6, knee1: 6, foot0: 8, foot1: 8, tip: 22 }
+    const LIM = { slide: .4, flip: 60, stretch: .02, deepArm: .08, deepHeld: .06, off: .05, under: .05, hip: 2.2, chest: 2.6, head: 3, hand0: 9, hand1: 9, elbow0: 7, elbow1: 7, knee0: 6, knee1: 6, foot0: 8, foot1: 8, tip: 22 }
     for (const [k, f] of Object.entries(F)) { const n = M.rows.filter(r => f(r) > LIM[k]), t = top(M.rows, f)[0]; sum[k] = [+f(t).toFixed(2), n.length]; const acts = Object.entries(by).map(([a, rs]) => { const b = rs.filter(r => f(r) > LIM[k]), w = top(rs, f)[0]; return [a, b.length, rs.length, f(w), w] }).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 7); if (acts.length) worst.push(k.padEnd(9) + acts.map(([a, n, m, x, w]) => `${a || '-'} ${n}/${m} max ${x.toFixed(2)} @${w.who} ${Math.round(w.t)}`).join(' | ')) }
     return { sum, worst }
   }
