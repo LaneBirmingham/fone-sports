@@ -1,4 +1,4 @@
-// What a frame costs to draw at 1080p, with one view and with several: node test/perf.mjs. As the page on a TV draws it, at one of its levels (0 to 4): CAST=3 node test/perf.mjs
+// What a frame costs to draw at 1080p, with one view and with several: node test/perf.mjs. As the page on a TV draws it, at one of its levels (0 to 6): CAST=4 node test/perf.mjs
 import { rig, sleep } from './rig.mjs'; const C = process.env.CAST, R = await rig({ port: 8999, out: 'test/out/perf', phones: C === undefined ? 4 : 0, screen: C === undefined, w: 1920, h: 1080 }), out = {}
 if (C !== undefined) { R.tv = await (await R.b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); R.watch(R.tv, 'tv'); await R.tv.goto(R.U + '?cast&quick&room=TEST'); await R.tv.waitForSelector('#lobby[data-url]', { state: 'attached' }); for (let i = 0; i < 4; i++) await R.join(await R.open(i)) }
 const tv = R.tv; await tv.evaluate(n => { fs.stage.hold = true; if (n !== undefined) { fs.stage.level.at = +n; fs.stage.dress() } }, C)
