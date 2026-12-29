@@ -1,6 +1,6 @@
 // How people move. Poses are keys; clip() runs a smooth curve through them so hands arrive at the ball at full speed on the
 // exact millisecond, and gait() plants feet on the ground instead of cycling them on a clock.
-import { lerp, clamp, type P3 } from './build'
+import { lerp, clamp, ease, type P3 } from './build'
 export type Pose = { hip: P3; chest: P3; head: P3; hr: P3; hl: P3; fr: P3; fl: P3; rk: P3; /** turn of the hips, turn of the shoulders, shoulder tilt */ tw: P3; /** head turn, nod, tilt on top of where they're looking */ hd: P3 }
 export const P = (hip: P3, chest: P3, head: P3, hr: P3, hl: P3, fr: P3, fl: P3, rk: P3 = [0, 1, 0], tw: P3 = [0, 0, 0], hd: P3 = [0, 0, 0]): Pose => ({ hip, chest, head, hr, hl, fr, fl, rk, tw, hd })
 export const KEYS = ['hip', 'chest', 'head', 'hr', 'hl', 'fr', 'fl', 'rk', 'tw', 'hd'] as (keyof Pose)[]
@@ -19,6 +19,21 @@ export function clip(keys: [number, Pose][], s: number): Pose {
 
 /** A value that chases another without ever jumping. half is how long it takes to close half the gap. */
 export class Spring { x: number; v = 0; constructor(x = 0) { this.x = x } to(g: number, half: number, dt: number) { const y = 1.386 / half, j = this.x - g, k = this.v + j * y, e = Math.exp(-y * dt); this.x = g + (j + k * dt) * e; this.v = (this.v - k * y * dt) * e; return this.x } }
+
+/** from a at speed v to b at speed w in T ms */
+export const glide = (a: number, v: number, b: number, w: number, T: number, t: number) => { const k = clamp(t / T, 0, 1), k2 = k * k, k3 = k2 * k; return (2 * k3 - 3 * k2 + 1) * a + (k3 - 2 * k2 + k) * T * v + (3 * k2 - 2 * k3) * b + (k3 - k2) * T * w }
+/** Where a foot goes: [when, how high, how far along] keys, and it stops at each of them. It lifts between two places. */
+export function track(keys: number[][], u: number): [number, number] { let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++; const [a, y, d] = keys[i], [b, Y, D] = keys[i + 1], k = clamp((u - a) / (b - a), 0, 1), e = ease(k); return [lerp(y, Y, e) + (y + Y < .02 && Math.abs(D - d) > .5 ? Math.sin(k * Math.PI) * .1 : 0), lerp(d, D, e)] }
+
+/** Where a swing is, in ms from meeting the ball. The rules wait a little at the ball to hear how hard it was; the wrists go on slowly through it until they know, so nothing ever stops dead. */
+export class Stroke {
+  u = 0; before = 80; from: Pose | null = null; private go = 0
+  /** now from: wherever the body is, which is where the swing starts */ start(t: number, at: number, dt: number, from: Pose) { this.before = Math.max(40, at - t + dt); this.u = -this.before; this.from = from; this.go = 0 }
+  step(t: number, at: number, dt: number, hold: boolean) {
+    if (hold) { this.go = 0; this.u = t < at ? Math.min(0, this.u - dt * this.u / (at - t + dt)) : this.u < 0 ? 0 : this.u + dt * .5 * Math.exp(-this.u / 20) } else { this.go ||= Math.max(at, t - dt); this.u += clamp(t - this.go - this.u, dt * .4, this.u < 0 ? 1e3 : dt * 2.5) } return this.u
+  }
+  /** how hard the held thing is drawn to the ball: all the way until it has gone */ grip(t: number) { return this.u < 0 ? ease(1 + this.u / this.before / .8) : this.go ? ease(1 - (t - this.go) / 80) : 1 }
+}
 
 /** Where a foot is through a stride. c is 0 to 1 round the cycle; reach is half the distance covered while it's down. */
 export function foot(c: number, down: number, reach: number, lift: number) {

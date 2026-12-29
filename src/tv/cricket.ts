@@ -3,7 +3,8 @@ import { YARD } from '../sports/yard-size'
 import { sfx } from '../sound'
 import type { Object3D } from 'three'
 import { V, clamp, ease, lerp, type P3 } from './build'
-import { POSE, LOCALS, DELIVERY, Dog, Person, batting, bob, clap, clip, jump, mix, pump, throwing, tweak, type Face, type Pose } from './person'
+import { POSE, LOCALS, DELIVERY, Dog, Person, batting, waiting, bob, clap, clip, jump, mix, pump, throwing, tweak, type Face, type Pose, rue, sway } from './person'
+import { Stroke, glide, track } from './motion'
 import { Replay, Tape } from './replay'
 import { blobs } from './yardfx'
 import { any, esc, type Ctx, type Cue, type Rank, type Sport, type Todo } from './sport'
@@ -20,9 +21,14 @@ const LINES: Record<string, string[]> = {
   dog: ['The dog’s got it!', 'Drop it! Drop it!', 'Good girl. Bad girl.'], pool: ['Splash! Who’s going in?', 'Straight in the drink'], hoist: ['Off the Hills hoist!', 'Mind the washing!'],
 }
 
+/** an even start and stop over the first and last part of the way, f 0 to 1 */
+const trot = (f: number, a: number) => (f < a ? f * f / 2 / a : f > 1 - a ? 1 - a - (1 - f) ** 2 / 2 / a : f - a / 2) / (1 - a)
+/** where a bowler's feet go: ms from the ball leaving the hand, how high, how far down the yard */
+const STRIDE: ['fr' | 'fl', number[][]][] = [['fr', [[-400, .16, -6.3], [-300, .2, -5.75], [-185, 0, -5.1], [-75, .01, -5.1], [85, .34, -4.4], [260, 0, -3.5], [600, 0, -3.5]]], ['fl', [[-400, .05, -5.95], [-250, .36, -5.2], [-75, 0, -4.17], [275, 0, -4.17], [380, .14, -3.7], [500, 0, -3.35], [600, 0, -3.35]]]]
+
 export class CricketView implements Sport {
   private C: Cricket; private dog: Dog; private hist: { s: string; c: string }[] = []; private kmh = 0; private kmhT = -1e9; private lidT = -1e9; private bow = { x: 1, z: -6 }; private batAt = { x: STAND.x, z: STAND.z }; private last = new Map<Person, { x: number; z: number; v: number }>()
-  private fieldT = -1e9; private throwT = -1e9; private outT = -1e9; private bigT = -1e9; private how = ''; private view: { p: P3; f?: Fielder } | null = null; private trailOn = true; private t = 0; private seenHoist = false; private catchT = -1e9; private pickT = -1e9; private dropT = -1e9; private sw = { from: -1e9, at: 0, go: 0, p: null as P3 | null, w: 0 }; private loft = 0; private lastHand: P3 | null = null; private picked: Fielder | null = null; private dropper = ''; private cut = true; private broken: number[] = []; private beat = 0; private let: number | null = null; private good = false; private near: P3 = [.1, 0, 3.1]; private far0: P3 = [.1, 0, 6.3]
+  private fieldT = -1e9; private throwT = -1e9; private outT = -1e9; private bigT = -1e9; private how = ''; private view: { p: P3; f?: Fielder } | null = null; private trailOn = true; private t = 0; private seenHoist = false; private catchT = -1e9; private pickT = -1e9; private dropT = -1e9; private sw = { from: -1e9, at: 0, go: 0, p: null as P3 | null }; private stroke = new Stroke(); private lifted = 0; private bu = -1e9; private low = { at: 0, y: 1 }; private loft = 0; private lastHand: P3 | null = null; private picked: Fielder | null = null; private dropper = ''; private cut = true; private broken: number[] = []; private beat = 0; private let: number | null = null; private good = false; private near: P3 = [.1, 0, 3.1]; private far0: P3 = [.1, 0, 6.3]
   /** since when they've been away */ private quiet = new Map<string, number>()
   private tape: Tape; private rep: Replay | null = null; private due = 0; private frozen = 0; private held = 0; private landed = 0 // the game's clock stops for a replay, so it runs `held` ms behind the real one
   constructor(private x: Ctx, t: number) {
@@ -131,58 +137,59 @@ export class CricketView implements Sport {
     const used = new Set<Person>(); let ball = C.ballAt(t); const holder = C.holder
     // ---- batter
     const B = C.batter, sub = C.subs.get(B.id ?? ''), bat = this.bodyOf(sub ?? B.name); used.add(bat); bat.hold('bat'); const live = B.id && !sub && !x.away(B.id) ? x.live(B.id) : null
-    let tx = STAND.x, tz = STAND.z, running = false
-    if ((C.phase === 'play' || C.phase === 'dead') && C.runs > 0 && C.runT > C.hitAt && t > C.hitAt + 420 && !/^(Four|Six|In the)/.test(this.how)) { const k = clamp((t - C.hitAt - 420) / (C.runT - C.hitAt - 420), 0, 1) * C.runs, leg = Math.min(C.runs - 1, Math.floor(k)), f = k - leg, up = leg % 2 === 0; tz = lerp(up ? STAND.z - .4 : -3.7, up ? -3.7 : STAND.z - .4, f); tx = -1.05; running = true; this.batAt.x = lerp(this.batAt.x, tx, 1 - Math.exp(-dt / 158)); this.batAt.z = tz }
-    else if (before) { const d = Math.hypot(tx - this.batAt.x, tz - this.batAt.z), m = Math.min(d, 7.5 * dt / 1000); if (d > .01) { this.batAt.x += (tx - this.batAt.x) / d * m; this.batAt.z += (tz - this.batAt.z) / d * m } }
+    let tx = STAND.x, tz = STAND.z, running = false, low = 0
+    if ((C.phase === 'play' || C.phase === 'dead') && C.runs > 0 && C.runT > C.hitAt && t > C.hitAt + 420 && !/^(Four|Six|In the)/.test(this.how)) { const k = clamp((t - C.hitAt - 420) / (C.runT - C.hitAt - 420), 0, 1) * C.runs, leg = Math.min(C.runs - 1, Math.floor(k)), f = k - leg, up = leg % 2 === 0; tz = lerp(up ? STAND.z - .4 : -3.7, up ? -3.7 : STAND.z - .4, trot(f, .14)); tx = -1.05; running = true; low = Math.max(ease((f - .8) / .12), leg ? ease(1 - f / .1) : 0) * (k < C.runs ? 1 : 0); this.batAt.x = lerp(this.batAt.x, tx, 1 - Math.exp(-dt / 158)); this.batAt.z = tz }
+    else if (before) { const d = Math.hypot(tx - this.batAt.x, tz - this.batAt.z), m = Math.min(d, Math.min(7.5, 1 + d * 5) * dt / 1000); if (d > .01) { this.batAt.x += (tx - this.batAt.x) / d * m; this.batAt.z += (tz - this.batAt.z) / d * m } }
     const bs = this.speed(bat, this.batAt.x, this.batAt.z, dt), moving = bs.v > 1, out = this.outT > 0 && t > this.outT + 200
-    // the swing: 0 is the moment the rules say bat meets ball. It holds there until the hit is confirmed, then follows through.
-    const Z = this.sw, pend = C.bat; if (C.swungAt !== Z.from) { Z.from = C.swungAt; Z.go = 0; Z.at = C.swungAt + 80; Z.p = null } if (pend) { Z.at = pend.at; Z.p = Math.abs(pend.e) > 225 * C.easy ? null : pend.p }
-    const before0 = Math.max(45, Z.at - Z.from), hold = pend || !Z.go && C.phase === 'flight' && t < Z.at, su = hold ? Math.min(t - Z.at, 0) : t - (Z.go || Z.at), swinging = Z.from > 0 && su > -before0 - 1 && su < 1000 && C.phase !== 'break'
+    // The swing: 0 is the moment the rules say bat meets ball. 
+    const Z = this.sw, pend = C.bat; if (C.swungAt !== Z.from) { Z.from = C.swungAt; Z.go = 0; Z.at = C.swungAt + 80; Z.p = null; if (pend) Z.at = pend.at; this.stroke.start(t, Z.at, dt, bat.now()) } if (pend) { Z.at = pend.at; Z.p = Math.abs(pend.e) > 225 * C.easy ? null : pend.p }
+    const hold = pend || !Z.go && C.phase === 'flight' && t < Z.at; const su = this.stroke.step(t, Z.at, dt, !!hold && !Z.go), swinging = Z.from > 0 && su < 1000 && C.phase !== 'break'
     let pose: Pose = POSE.guard, yaw = Math.PI / 2, snap = false, act = '', face: Face = 'calm', two = true, look: P3 | null = ball, hit = null as { p: P3; at: number; w: number } | null, show = null as typeof live
-    if (moving) { pose = POSE.rest; yaw = Math.atan2(bs.dx, bs.dz); two = false; act = 'run'; face = running ? 'effort' : 'calm' }
-    else if (swinging) { pose = batting(su, before0, clamp(C.phase === 'flight' ? 0 : C.shotAngle / 60, -1, 1), this.loft); snap = true; act = 'swing' + Z.from; face = su < 260 ? 'effort' : 'ooh'; if (Z.p) hit = { p: Z.p, at: .5, w: su < 0 ? ease((su + 75) / 75) : ease(1 - su / 70) } }
-    else if (out) { pose = bob(POSE.slump, t, .01, 300); yaw = .5; two = false; act = 'out'; face = 'sad'; look = null } else if (this.bigT > 0) { const k = t - this.bigT; pose = k < 700 || k % 2400 > 1300 ? bob(POSE.salute, t, .02, 120) : jump(POSE.salute, k); yaw = .3; two = false; act = 'big' + (k < 700 || k % 2400 > 1300); face = 'grin'; look = null } else if (C.phase === 'play' || C.phase === 'dead') { pose = bob(POSE.lean, t); two = false; act = 'watch'; face = 'smile'; yaw = Math.PI / 2 + .5 }
+    if (moving) { pose = POSE.rest; yaw = Math.atan2(bs.dx, bs.dz); two = false; act = 'run'; face = running ? 'effort' : 'calm'; if (low) pose = POSE.slide; if (running) look = null }
+    else if (swinging) { pose = batting(su, this.stroke.before, clamp(C.phase === 'flight' ? 0 : C.shotAngle / 60, -1, 1), this.loft, this.stroke.from!); snap = true; act = 'swing' + Z.from; face = su < 260 ? 'effort' : 'ooh'; if (Z.p) hit = { p: Z.p, at: .5, w: this.stroke.grip(t) } }
+    else if (out) { pose = rue(POSE.slump, t); yaw = .5; two = false; act = 'out'; face = 'sad'; look = null } else if (this.bigT > 0) { const k = t - this.bigT; pose = k < 700 || k % 2400 > 1300 ? tweak(bob(POSE.salute, t, .02, 120), { hr: [0, Math.sin(t / 105) * .07, 0] }) : jump(POSE.salute, k); yaw = .3; two = false; act = 'big' + (k < 700 || k % 2400 > 1300); face = 'grin'; look = null } else if (C.phase === 'play' || C.phase === 'dead') { pose = bob(POSE.lean, t); two = false; act = 'watch'; face = 'smile'; yaw = Math.PI / 2 + .5 }
     else {
-      const up = live ? V(0, 1, 0).applyQuaternion(live).y > .1 : C.phase === 'flight', load = C.phase === 'flight' ? clip([[-900, POSE.guard], [-640, tweak(POSE.guard, { hip: [0, -.03, 0], chest: [0, -.03, 0], head: [0, -.02, 0] })], [-380, POSE.lift], [-150, POSE.coil], [200, POSE.coil]], t - C.tc) : POSE.guard
-      pose = bob(load, t, .01, 210); if (live) { const h = up ? mix(POSE.lift, POSE.coil, ease((t - C.tc + 420) / 260)) : POSE.guard; pose.hr = h.hr; pose.hl = h.hl } else if (C.phase !== 'flight') { const tap = Math.max(0, Math.sin(t / 230)) * (Math.sin(t / 1500) > .2 ? 1 : 0); pose.rk = [-.1 - tap * .22, -1, .16]; pose.hr[1] += tap * .03 } // tapping the crease
-      show = live; act = 'ready' + (live ? up : ''); face = C.phase === 'break' ? 'calm' : 'focus'; look ??= [this.bow.x, 1.5, this.bow.z]
+      const fly = C.phase === 'flight' ? t - C.tc : -1e4; this.lifted = lerp(this.lifted, live ? ease((V(0, 1, 0).applyQuaternion(live).y + .5) / 1.1) : ease((fly + 600) / 450), 1 - Math.exp(-dt / 40)); pose = sway(bob(waiting(this.lifted), t, .01, 210), t, ease((-600 - fly) / 500)); const dip = ease((fly + 900) / 260) * .03; for (const n of ['hip', 'chest', 'head'] as const) pose[n][1] -= dip
+      if (!live && fly < -1e3) { const tap = Math.max(0, Math.sin(t / 230)) * (Math.sin(t / 1500) > .2 ? 1 : 0); pose.rk = [-.1 - tap * .22, -1, .16]; pose.hr[1] += tap * .03 } // tapping the crease
+      show = live; act = 'ready'; face = C.phase === 'break' ? 'calm' : 'focus'; look ??= [this.bow.x, 1.5, this.bow.z]
     }
-    bat.set({ x: this.batAt.x, z: this.batAt.z, yaw, pose, dt, snap, live: show, act, two, face, look, hit }); if (swinging && su > -90 && su < 190) S.streak(bat.tip(.34), bat.tip(.84))
+    bat.set({ x: this.batAt.x, z: this.batAt.z, yaw, pose, dt, snap, live: show, act, two, face, look, hit, low, within: 1.3 }); if (swinging && su > -90 && su < 190) bat.trace(.34, .84, (a, b) => S.streak(a, b)); if (act !== 'ready') this.lifted = 0
 
     // ---- bowler and fielders
     C.fielders.forEach((f, i) => {
-      const p = this.bodyOf(f.name); if (used.has(p)) return; used.add(p); let fx = f.x, fz = f.z, pose: Pose = POSE.rest, yaw = Math.atan2(-f.x, PITCH.bat - f.z), snap = false, act = '', face: Face = 'calm', free = false, carry = false, hit = null as { p: P3; at: number; w: number } | null, look: P3 | null = ball; const mine = holder === f, since = C.bowledAt > 0 && !before ? t - C.bowledAt : 1e9
+      const p = this.bodyOf(f.name); if (used.has(p)) return; used.add(p); let fx = f.x, fz = f.z, pose: Pose = POSE.rest, yaw = Math.atan2(-f.x, PITCH.bat - f.z), snap = false, act = '', face: Face = 'calm', free = false, carry = false, hit = null as { p: P3; at: number; w: number } | null, look: P3 | null = ball, low = 0; const mine = holder === f, since = C.bowledAt > 0 && !before ? t - C.bowledAt : 1e9
       p.hold('none')
-      // the run-up, in ms from the ball leaving the hand. A late arm waits just short of the top.
-      const arm = C.arm, bu = i ? 1e9 : C.phase === 'runup' ? arm ? Math.min(t - Math.max(arm.at, C.tr), 0) : Math.min(t - C.tr, C.bowler ? -62 : 0) : since
+      // The run-up, in ms from the ball leaving the hand. A late arm slows on its way to the top, and never stops there.
+      const arm = C.arm, raw = t - C.tr - (C.bowler ? 85 : 0) /* a phone's arm is always heard a little late, so the run-up allows for it */; if (!i) { const u = this.bu; if (C.phase === 'break') this.bu = -1e9; else if (C.phase !== 'runup') this.bu = u < since - 200 /* the picture stood still for a while */ ? since : u < since ? Math.min(since, u + dt * 2.2) : u + dt * .5; else if (!C.bowler) this.bu = Math.min(raw, 0); else if (arm && u > -1e4) this.bu = Math.max(u, Math.min(0, u + dt * -u / Math.max(dt, Math.max(arm.at, C.tr) + 30 - t + dt))); else this.bu = Math.max(u, raw < -170 ? raw : -170 + 95 * (1 - Math.exp((-170 - raw) / 95))) }
+      const bu = i ? 1e9 : this.bu
       if (i === 0) {
         if (before || since < 1150) {
-          if (C.phase === 'break') { const d = Math.hypot(-.26 - this.bow.x, TOP - this.bow.z), m = Math.min(d, 4.6 * dt / 1000); if (d > .01) { this.bow.x += (-.26 - this.bow.x) / d * m; this.bow.z += (TOP - this.bow.z) / d * m } }
-          else if (C.phase === 'runup') { this.bow.x = lerp(this.bow.x, -.26, 1 - Math.exp(-dt / 75)); const k = clamp((bu + 1300) / 970, 0, 1), a = .28, g = clamp((bu + 330) / 330, 0, 1); this.bow.z = lerp(lerp(TOP, -5.75, (k < a ? k * k / 2 / a : k - a / 2) / (1 - a / 2)), -4.45, 1 - Math.pow(1 - g, 1.45)) }
-          else { const k = since < 420 ? ease(since / 520) / ease(420 / 520) : 1, g = ease((since - 420) / 730); this.bow.x = lerp(lerp(-.26, .1, k), f.x, g); this.bow.z = lerp(lerp(-4.45, -3.75, k), f.z, g) }
+          if (C.phase === 'break') { const d = Math.hypot(-.26 - this.bow.x, TOP - this.bow.z), m = Math.min(d, Math.min(4.6, .6 + d * 4) * dt / 1000); if (d > .01) { this.bow.x += (-.26 - this.bow.x) / d * m; this.bow.z += (TOP - this.bow.z) / d * m } }
+          else { const k = clamp((bu + 1300) / 970, 0, 1), a = .28, g = ease((bu - 480) / 660), v = (-5.75 - TOP) / (1 - a / 2) / 970, z = bu < -330 ? lerp(TOP, -5.75, (k < a ? k * k / 2 / a : k - a / 2) / (1 - a / 2)) : bu < 0 ? glide(-5.75, v, -4.2, .0036, 330, bu + 330) : glide(-4.2, .0036, -3.4, 0, 560, bu); this.bow.x = bu < 0 ? lerp(this.bow.x, -.26, 1 - Math.exp(-dt / 75)) : lerp(lerp(-.26, .1, ease(bu / 520)), f.x, g); this.bow.z = lerp(z, f.z, g) }
           fx = this.bow.x; fz = this.bow.z
         } else { this.bow.x = f.x; this.bow.z = f.z }
       }
       const s = this.speed(p, fx, fz, dt), dist = ball ? Math.hypot(ball[0] - fx, ball[2] - fz) : 99, toBall = ball ? Math.atan2(ball[0] - fx, ball[2] - fz) : yaw, tu = t - this.pickT - 430, cu = t - f.by - 60
-      if (bu > -400 && bu < 360) { pose = clip(DELIVERY, bu); yaw = 0; snap = free = true; act = 'bowl' + (bu < 0 ? 0 : 1); face = 'effort'; look = [0, 1, PITCH.bat]
-        const plant = (n: 'fl' | 'fr', z: number, a: number, b: number) => { const w = Math.min(ease((bu - a) / 50), ease((b - bu) / 60)); if (w > 0) { pose[n] = [pose[n][0], lerp(pose[n][1], 0, w), lerp(pose[n][2], z - fz, w)] } }; pose = mix(pose, pose, 0); plant('fr', -5.2, -210, -40); plant('fl', -4.06, -85, 300)
-        hit = { p: [-.5, 2.1, PITCH.release], at: -1, w: bu < 0 ? ease((bu + 80) / 80) : ease(1 - bu / 70) } }
+      /** bending down to a ball that's nearly there */ const dip = f.job === 'chase' && C.phase === 'play' && ball && !mine ? ease((t - f.by + 330) / 300) * clamp((4.5 - dist) / 1.5, 0, 1) : 0
+      if (bu > -400 && bu < 520) { pose = mix(clip(DELIVERY, bu), POSE.rest, 0); yaw = 0; free = true; snap = bu > -330 /* the arm is where the clock says, or the ball would leave before the hand is up */; act = 'bowl'; face = 'effort'; look = [0, 1, PITCH.bat]
+        for (const [n, keys] of STRIDE) { const [y, z] = track(keys, bu); pose[n] = [pose[n][0], y, z - fz] }
+        hit = { p: [-.5, 2.03, PITCH.release], at: -1, w: bu < 0 ? ease((bu + 80) / 80) : ease(1 - bu / 70) } }
       else if (mine && this.catchT > 0) { const k = t - this.catchT; if (k < 420) { pose = tweak(POSE.take, { hip: [0, -.05 * ease(k / 160), 0], hr: [0, -.16 * ease(k / 160), -.06], hl: [0, -.16 * ease(k / 160), -.06] }); act = 'took'; face = 'ooh' } else { pose = jump(POSE.cheer, k - 420); act = 'mine'; face = 'grin'; yaw = .1; look = null } }
-      else if (f === this.picked && tu > -430 && tu < 620) { pose = throwing(tu); snap = true; act = 'throw' + this.pickT; yaw = Math.atan2(-fx, 6 - fz); face = tu < 60 ? 'effort' : 'calm'; look = [0, 1, 6] }
-      else if (f.job === 'catch' && C.phase === 'play' && cu > -460) { const low = !!ball && cu > -300 && ball[1] < .95; pose = clip([[-460, POSE.ready], [-240, low ? POSE.scoop : POSE.reach], [0, low ? POSE.scoop : tweak(POSE.take, { hr: [0, .1, .05], hl: [0, .1, .05] })], [300, low ? POSE.scoop : POSE.take]], cu); act = 'catch' + low; yaw = toBall; face = 'focus'; if (ball && dist < 2.4) hit = { p: ball, at: 0, w: ease((cu + 190) / 170) } }
+      else if (f === this.picked && tu >= -430 && tu < 620) { pose = throwing(tu); act = 'throw'; yaw = Math.atan2(-fx, 6 - fz); face = tu < 60 ? 'effort' : 'calm'; look = [0, 1, 6] }
+      else if (f.job === 'catch' && C.phase === 'play' && cu > -520) { if (this.low.at !== f.by) this.low = { at: f.by, y: C.ballAt(f.by)?.[1] ?? 1.2 }; const q = ease((this.low.y - .2) / .9), up = this.low.y > 1.05 ? 1 : 0, at = mix(POSE.scoop, tweak(POSE.take, { hr: [0, .1, .05], hl: [0, .1, .05] }), q); pose = clip([[-520, POSE.crouch], [-250, mix(at, POSE.reach, up * .8)], [0, at], [300, mix(at, POSE.take, q)]], cu); act = 'catch'; yaw = toBall; face = 'focus'; low = ease((cu + 520) / 300); if (ball && dist < 2.4) hit = { p: ball, at: 0, w: ease((cu + 190) / 170) } }
       else if (this.dropT > 0 && f.name === this.dropper && t < this.dropT + 650) { pose = mix(POSE.sad, POSE.sad, 0); act = 'drop'; face = 'wince' }
-      else if (s.v > .7) { yaw = Math.atan2(s.dx, s.dz); act = 'run'; carry = i === 0 && C.phase === 'runup'; if (carry) { pose = tweak(POSE.hold, { hr: [.04, .16, -.02], hl: [-.02, .16, -.02] }) } face = f.job === 'chase' && C.phase === 'play' ? 'effort' : carry ? 'focus' : 'calm'; if (f.job === 'chase' && ball && dist < 1.3 && ball[1] < .8) hit = { p: ball, at: 0, w: ease((1.3 - dist) / .7) } }
-      else if (f.job === 'chase' && C.phase === 'play' && ball && dist < 1.5) { pose = POSE.scoop; yaw = toBall; act = 'scoop'; hit = { p: ball, at: 0, w: .8 }; face = 'focus' }
-      else if (out) { pose = i % 3 === 1 ? pump(t + i * 200) : i % 3 === 2 ? clap(t) : jump(POSE.cheer, t + i * 190); act = 'yay'; snap = true; face = 'grin'; yaw = lerp(yaw, 0, .5); look = null }
+      else if (s.v > .7 || dip > .02) { yaw = s.v > .7 ? Math.atan2(s.dx, s.dz) : toBall; act = 'run'; carry = i === 0 && before; if (carry) pose = tweak(POSE.hold, { hr: [.04, .16, -.02], hl: [-.02, .16, -.02] }); face = f.job === 'chase' && C.phase === 'play' ? 'effort' : carry ? 'focus' : 'calm'; if (dip > .02) { pose = s.v > .7 ? POSE.scoop : mix(POSE.crouch, POSE.scoop, dip); low = dip; face = 'focus'; if (ball && dist < 1.4 && ball[1] < .9) hit = { p: ball, at: 0, w: dip * ease((1.4 - dist) / .8) } } }
+      else if (out) { pose = i % 3 === 1 ? pump(t + i * 200) : i % 3 === 2 ? clap(t) : jump(POSE.cheer, t + i * 190); act = 'yay'; face = 'grin'; yaw = lerp(yaw, 0, .5); look = null }
       else if (this.bigT > 0) { pose = i === 1 ? clap(t) : i === 2 ? POSE.sad : bob(POSE.hips, t + i * 700); act = 'big'; face = i === 1 ? 'smile' : i === 2 ? 'wince' : 'sad'; look = i === 1 ? null : [0, 1.2, 5] }
+      else if (!i && before) { pose = bob(tweak(POSE.hold, { hr: [.04, .16, -.02], hl: [-.02, .16, -.02] }), t, .012, 200); act = 'mark'; face = 'focus'; look = [0, 1.2, PITCH.bat] }
       else if (C.phase === 'flight' || C.phase === 'runup') { pose = bob(POSE.crouch, t + i * 300, .02, 180); act = 'set'; face = 'focus'; look ??= [this.bow.x, 1.4, this.bow.z] }
       else { pose = bob(i % 2 ? POSE.hips : POSE.rest, t + i * 1100); act = 'idle'; if (C.phase === 'play' && ball) { yaw = toBall; face = ball[1] > 3 ? 'ooh' : 'calm' } else look = null }
-      p.set({ x: fx, z: fz, yaw, pose, dt, snap, act, face, free, carry, hit, look })
+      p.set({ x: fx, z: fz, yaw, pose, dt, snap, act, face, free, carry, hit, look, low })
       if (mine || !ball && i === 0 && before) { ball = p.hand.toArray() as P3; ball[1] += .05; this.lastHand = ball }
       if (ball && f === this.picked && tu >= 0 && tu < 130) { const h = p.hand, k = ease(tu / 130); ball = [lerp(h.x, ball[0], k), lerp(h.y, ball[1], k), lerp(h.z, ball[2], k)] } // leaves the hand, not the chest
     })
     // ---- anyone sitting this one out watches from the esky
-    let w = 0; for (const q of x.people) { const p = x.body(q.id); if (used.has(p)) { p.show(true); continue } used.add(p); p.show(!C.subs.has(q.id)); if (C.subs.has(q.id)) continue; p.hold('none'); const y = out || this.bigT > 0; p.set({ x: 5.6 + w * .9, z: 3.1 - w * .5, yaw: -1.9, pose: y ? jump(POSE.cheer, t + w * 120) : bob(POSE.hips, t + w * 400), dt, act: y ? 'yay' : 'idle', snap: y, face: y ? 'grin' : 'calm', look: y ? null : ball }); w++ }
+    let w = 0; for (const q of x.people) { const p = x.body(q.id); if (used.has(p)) { p.show(true); continue } used.add(p); p.show(!C.subs.has(q.id)); if (C.subs.has(q.id)) continue; p.hold('none'); const y = out || this.bigT > 0; p.set({ x: 5.6 + w * .9, z: 3.1 - w * .5, yaw: -1.9, pose: y ? jump(POSE.cheer, t + w * 120) : bob(POSE.hips, t + w * 400), dt, act: y ? 'yay' : 'idle', face: y ? 'grin' : 'calm', look: y ? null : ball }); w++ }
     for (let i = 0; i < 4; i++) { const p = x.local(i); if (!used.has(p)) p.show(false); else p.show(true) }
     // ---- the dog
     const D = C.dog, dl = this.last.get(this as any) ?? { x: D.x, z: D.z, v: 0 }, dv = Math.hypot(D.x - dl.x, D.z - dl.z) / Math.max(1, dt) * 1000; this.last.set(this as any, { x: D.x, z: D.z, v: dv }); this.dog.set(D.x, D.z, dv > .3 ? Math.atan2(D.x - dl.x, D.z - dl.z) : -1.4, dv, t, !D.awake); if (holder === 'dog') ball = this.dog.mouth.toArray() as P3
@@ -219,7 +226,7 @@ const hits = C.binAt - 45 // the rules wait a moment for a late swing before cal
   }
   private again(dt: number) {
     const R = this.rep!, S = this.x.stage; S.pace = R.rate; const { ball, trail, streak } = R.step(dt); if (ball && this.lidT > 0) ball[2] = Math.min(ball[2], PITCH.bin - .36); S.ball(ball, 'tape', trail)
-    if (streak) { const b = this.bodyOf(this.C.batter.name); S.streak(b.tip(.34), b.tip(.84)) } blobs.add(this.dog.g.position.x, this.dog.g.position.z, .26, .48, .6, .03, 0); this.film(130, R.t, ball); if (R.done) this.live()
+    if (streak) this.bodyOf(this.C.batter.name).trace(.34, .84, (a, b) => S.streak(a, b)); blobs.add(this.dog.g.position.x, this.dog.g.position.z, .26, .48, .6, .03, 0); this.film(130, R.t, ball); if (R.done) this.live()
   }
   /** A camera at square leg for the hit. Then a cut: down by the fence as a six drops over it, or in front of whoever takes the catch. */
   private film(ms: number, t: number, b: P3 | null) {

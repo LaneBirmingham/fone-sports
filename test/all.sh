@@ -12,4 +12,5 @@ batch "node test/minutes.mjs idle keys" "node test/minutes.mjs asleep" "node tes
 batch "node test/cast.mjs flow" "node test/cast.mjs fail" "node test/cast.mjs quiet" "node test/cast.mjs empty" "node test/cast.mjs via" "node test/alone.mjs" "node test/flat.mjs"
 batch "node test/show.mjs pick" "node test/show.mjs same" "node test/show.mjs play cricket" "node test/show.mjs play bowling" "node test/show.mjs play tennis" "node test/show.mjs play golf" "node test/show.mjs play crokinole"
 batch "node test/ends.mjs 4" "node test/tennisshots.mjs 2 idle" "node test/howto.mjs crokinole 2" "node test/e2e.mjs crokinole" "node test/options.mjs crokinole" "node test/howto.mjs golf 2" "node test/options.mjs golf" "node test/split.mjs golf 2 60000 end" "node test/split.mjs golf 3 30000"
+batch "node test/motion.mjs lobby cricket" "node test/motion.mjs bowling tennis" "node test/motion.mjs golf crokinole" "LATE=1 node test/motion.mjs cricket tennis" "HZ=60 node test/motion.mjs cricket" # how people move, at 30 a second, with late pictures and at 60
 [ $bad = 0 ] && echo "all passed"; exit $bad

@@ -11,7 +11,7 @@ Read `README.md` first for what lives where. The phone target is **Android only*
 ## Testing
 - `sh dev/b.sh` checks types and builds the page. After a change in `server/`, also run `go build -o bin/relay ./server`, or the page tests use the old relay.
 - While working run the tests of what you touched; run all of `npm test` once before handing back. On a busy machine `ONE=1 npm test` runs them one by one: slower, but nothing fails for want of time.
-- Look at screenshots of anything that shows (`test/ui.mjs`, `test/look.mjs`, `test/howto.mjs`, `test/clipshots.mjs`), and measure `test/perf.mjs` after changing what is drawn.
+- Look at screenshots of anything that shows (`test/ui.mjs`, `test/look.mjs`, `test/howto.mjs`, `test/clipshots.mjs`), measure `test/perf.mjs` after changing what is drawn, and after touching how people move run `test/motion.mjs` and look at a strip or two (`FILM=cricket:bowl`).
 - Several agents share the machine: work in your own worktree, set `PORT_SHIFT` (1000, 2000, …) so your tests get ports of their own, stop only processes you started and never kill the relay by name.
 - Emulated phones prove the flow, not the feel. Say plainly what no real phone has tried.
 
