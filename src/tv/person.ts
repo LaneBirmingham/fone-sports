@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Batch, V, UP, box, cyl, sph, lerp, clamp, ease, type P3 } from './build'
-import { Rig, bodyMat, type Face, type Look } from './rig'
+import { Rig, bodyMat, type Face, type Look, HEAD } from './rig'
 import { KEYS, Spring, foot, mix, type Pose } from './motion'
 import { POSE } from './poses'
 import { SKIN, TINT, TRIM } from '../fit'
@@ -40,7 +40,8 @@ export class Person {
   private shown = new Float32Array(30); private was = new Float32Array(30); private off = new Float32Array(30); private vel = new Float32Array(30); private pose = new Float32Array(15); private act = ''; private fresh = true
   private yaw = new Spring(); private hy = new Spring(); private hp = new Spring(); private hr = new Spring(); private sq = new Spring(); private go = new Spring(); private vx = new Spring(); private vz = new Spring(); private ax = new Spring(); private lx = 0; private lz = 0; private c = Math.random(); private t = Math.random() * 5000; private blink = 0; private lastHip = .7
   private feet = [0, 1].map(() => ({ x: 0, z: 0, y: 0, yaw: 0, k: 1, fx: 0, fz: 0, fy: 0, fyaw: 0, ms: 160, mode: '', /** through a stride: in the air, how far on it was when it joined in, and which stride */ air: false, k0: 0, n: 0, /** what's left of where it was */ rx: 0, ry: 0, rz: 0, toe: 0 })); private gait = false; private drag = [new Spring(), new Spring()]; private tx = 0; private tz = 0; private sx = 0; private sz = 0; private side = new Spring(); private push = V(0, 0, 0); private left = V(0, 0, 0); private hadHit = false; private lone = 0; private pair = 0; private pace = new Float32Array(30); private iq = new T.Quaternion(); private iq0 = new T.Quaternion(); private ip0 = V(0, 0, 0); private sink = new Spring(); private io = new T.Quaternion(); private i0 = new T.Quaternion(); private it = 1e4; private wasLive = false; private grab = new Spring(); private spot = [0, 0, 0].map(() => new Spring()); private bend = [V(0, 0, 0), V(0, 0, 0)]
-  constructor(private scene: T.Scene, look: Look, color: string) { this.rig = new Rig(look, color); this.g.add(this.rig.g); this.make(color); this.g.userData.live = this.item.userData.live = true; scene.add(this.g, this.item); this.hold('none') }
+  private keep: number[][]
+  constructor(private scene: T.Scene, look: Look, color: string) { this.rig = new Rig(look, color); this.keep = keepOff(look); this.g.add(this.rig.g); this.make(color); this.g.userData.live = this.item.userData.live = true; scene.add(this.g, this.item); this.hold('none') }
   private make(color: string) {
     const V3 = (g: T.BufferGeometry, c: string, p: P3 = [0, 0, 0], r: P3 = [0, 0, 0], f = .6) => { const n = (g.index ? g.toNonIndexed() : g).rotateX(r[0]).rotateY(r[1]).rotateZ(r[2]).translate(...p), N = n.attributes.position.count, k = new T.Color(c), a = new Float32Array(N * 3); for (let i = 0; i < N; i++) a.set([k.r, k.g, k.b], i * 3); n.setAttribute('color', new T.BufferAttribute(a, 3)); n.setAttribute('facet', new T.BufferAttribute(new Float32Array(N).fill(f), 1)); n.deleteAttribute('uv'); return n }
     const grp = (n: Item, ...g: T.BufferGeometry[]) => { const o = new T.Group(); if (g.length) { const m = new T.Mesh(mergeGeometries(g), bodyMat); m.castShadow = m.receiveShadow = true; o.add(m) } this.items[n] = o; this.item.add(o); return o }
@@ -151,12 +152,27 @@ export class Person {
     }
     const qh = q0.clone().slerp(tilt, .45).multiply(E4(0, tw.x, 0))
     let ly = tw.y + hd.x, lp = hd.y; if (o.look) { const [a, b] = loc(o.look[0] - o.x, o.look[2] - o.z), d = Math.hypot(a, b), n = Math.atan2(a, b); ly = Math.abs(n) > 2.3 ? Math.sign(this.hy.x || n) * .75 : clamp(n, -1.25, 1.25); lp = clamp(-Math.atan2(o.look[1] - head.y, Math.max(.5, d)), -.75, .6) * (table ? .7 : 1) + hd.y * .3 }
+    if (!table) { const lean = Math.atan2(chest.z - hip.z, chest.y - hip.y) * Math.cos(ly - tw.y); lp = Math.max(lp, lean - .78) } // a neck only bends back so far
     if (fresh) { this.hy.x = ly; this.hp.x = lp; this.hr.x = hd.z; this.hy.v = this.hp.v = this.hr.v = 0 } const qn = E4(this.hp.to(lp, 55, dt), this.hy.to(ly, 60, dt), this.hr.to(hd.z, 80, dt), 'YXZ')
     const neck = head.clone().sub(V(0, .02, 0)); this.rig.head.position.copy(head); this.rig.head.quaternion.copy(qn); const jaw = q0.clone().slerp(qn, .4)
     // ---- arms and legs
+    /** what would take a bit of arm this thick out of the head, and whatever is worn on it */
+    const hx = V(1, 0, 0).applyQuaternion(qn), hY = V(0, 1, 0).applyQuaternion(qn), hz = V(0, 0, 1).applyQuaternion(qn), skull = (px: number, py: number, pz: number, r: number) => { px -= head.x; py -= head.y; pz -= head.z; if (px * px + py * py + pz * pz > .36) return null; const x = px * hx.x + py * hx.y + pz * hx.z, y = px * hY.x + py * hY.y + pz * hY.z, z = px * hz.x + py * hz.y + pz * hz.z; let mx = 0, my = 0, mz = 0, hit = false
+      for (const q of this.keep) { const X = x - q[0], Y = y - q[1], Z = z - q[2], u = X / (q[3] + r), v = Y / (q[4] + r), w = Z / (q[5] + r), e = u * u + v * v + w * w; if (e < 1) { const k = 1 / Math.max(.35, Math.sqrt(e)) - 1; mx += X * k; my += Y * k; mz += Z * k; hit = true } } return hit ? OUT.set(0, 0, 0).addScaledVector(hx, mx).addScaledVector(hY, my).addScaledVector(hz, mz) : null }
     const joint = (a: T.Vector3, b: T.Vector3, L: number, pole: T.Vector3) => { const d = b.clone().sub(a), D = Math.max(.02, d.length()), n = pole.addScaledVector(d, -pole.dot(d) / (D * D)).normalize(); return a.clone().add(b).multiplyScalar(.5).addScaledVector(n, Math.sqrt(Math.max(.0004, L * L - D * D / 4))) }
-    const Qi = qc.clone().invert(), arms = [hr, hl].map((h, i) => { const s = i ? 1 : -1, a = sh(i), hi = clamp((h.y - a.y + (table ? .1 : -.02)) * 2.2, 0, 1); a.y += hi * .035; const pole = table ? V(elbow.x * s, elbow.y, i ? elbow.z : -Math.abs(elbow.z)) : V(lerp(.42, .95, hi) * s, lerp(-.8, -.2, hi), lerp(-.55, .1, hi)); if (table) { const d = h.distanceTo(a); if (d < .23) h.sub(a).multiplyScalar(.23 / Math.max(.02, d)).add(a) } /* a fist can't pass through its own shoulder, and an elbow can't jump across to the other side */
-      pole.normalize(); if (table) { pole.applyQuaternion(qc); if (!fresh) pole.lerp(this.bend[i], Math.exp(-dt / 45)) } else { if (!fresh) pole.lerp(this.bend[i], Math.exp(-dt / 50)); pole.applyQuaternion(qc) } let j = joint(a, h, ARM, pole.clone())
+    const Qi = qc.clone().invert(), cx = V(1, 0, 0).applyQuaternion(qc), cz = V(0, 0, 1).applyQuaternion(qc), bx = chest.x - hip.x, by = chest.y - hip.y, bz = chest.z - hip.z, bb = Math.max(.01, bx * bx + by * by + bz * bz)
+    /** the same for the shirt */
+    const flat = (px: number, py: number, pz: number, r: number) => { px -= hip.x; py -= hip.y; pz -= hip.z; const k = (px * bx + py * by + pz * bz) / bb; if (k < -.1 || k > 1.25) return null; px -= bx * k; py -= by * k; pz -= bz * k; const x = px * cx.x + py * cx.y + pz * cx.z, z = px * cz.x + py * cz.y + pz * cz.z, u = x / (.225 + r), w = z / (.165 + r), e = u * u + w * w; if (e >= 1) return null; const g = (1 / Math.max(.4, Math.sqrt(e)) - 1) * clamp((1.25 - k) * 5, 0, 1); return OUT.set(0, 0, 0).addScaledVector(cx, x * g).addScaledVector(cz, (z + .01) * g) }
+    const bent = (h: T.Vector3, i: number) => { const a = sh(i), hi = clamp((h.y - a.y - .02) * 2.2, 0, 1); a.y += hi * .035; const s = i ? 1 : -1, pole = V(lerp(.42, .95, hi) * s, lerp(-.8, -.2, hi), lerp(-.55, .1, hi)).normalize(); if (!fresh) pole.lerp(this.bend[i], Math.exp(-dt / 50)); return { a, pole: pole.applyQuaternion(qc) } }, aside = [V(0, 0, 0), V(0, 0, 0)], nod = V(0, 0, 0)
+    if (!table) for (let n = 0; n < 3; n++) { // no arm goes through a head, a hat or a shirt: the hands go round, the elbows swing out and the head leans away from a shoulder
+      let any = false; for (const [i, h] of [hr, hl].entries()) {
+        const { a, pole } = bent(h, i), j = joint(a, h, ARM, pole.add(aside[i])), out = V(0, 0, 0), A = aside[i], up = (m: T.Vector3 | null, hand: number, elbow: number) => { if (m) { out.addScaledVector(m, hand); A.addScaledVector(m, elbow); any = true } }
+        up(skull(h.x, h.y, h.z, .065), 1, 0); up(skull(lerp(j.x, h.x, .5), lerp(j.y, h.y, .5), lerp(j.z, h.z, .5), .05), .7, 3); up(skull(j.x, j.y, j.z, .055), .3, 4); for (const k of [.3, .62]) { const m = skull(lerp(a.x, j.x, k), lerp(a.y, j.y, k), lerp(a.z, j.z, k), .06); if (m) { up(m, .1, 3); const y = m.multiplyScalar(-.5); if (y.length() > .03) y.setLength(.03); head.add(y); nod.add(y) } } up(flat(j.x, j.y, j.z, .045), 0, 5); up(flat(lerp(j.x, h.x, .4), lerp(j.y, h.y, .4), lerp(j.z, h.z, .4), .04), .15, 5); up(flat(lerp(j.x, h.x, .75), lerp(j.y, h.y, .75), lerp(j.z, h.z, .75), .04), .5, 2)
+        if (out.lengthSq() > 1e-8) { const l = out.length(); if (l > .12) out.multiplyScalar(.12 / l); if (this.pair > .5) { hr.add(out); hl.add(out) } else h.add(out); const d = Q4.copy(h).sub(a), L = d.length(); if (L > .635) { d.multiplyScalar(.635 / L - 1); if (this.pair > .5) { hr.add(d); hl.add(d) } else h.add(d) } } }
+      if (!any) break }
+    if (nod.lengthSq()) { neck.add(nod); this.rig.head.position.copy(head) }
+    const arms = [hr, hl].map((h, i) => { const s = i ? 1 : -1, a = sh(i), hi = clamp((h.y - a.y + (table ? .1 : -.02)) * 2.2, 0, 1); a.y += hi * .035; const pole = table ? V(elbow.x * s, elbow.y, i ? elbow.z : -Math.abs(elbow.z)) : V(lerp(.42, .95, hi) * s, lerp(-.8, -.2, hi), lerp(-.55, .1, hi)); if (table) { const d = h.distanceTo(a); if (d < .23) h.sub(a).multiplyScalar(.23 / Math.max(.02, d)).add(a) } /* a fist can't pass through its own shoulder, and an elbow can't jump across to the other side */
+      pole.normalize(); if (table) { pole.applyQuaternion(qc); if (!fresh) pole.lerp(this.bend[i], Math.exp(-dt / 45)) } else { if (!fresh) pole.lerp(this.bend[i], Math.exp(-dt / 50)); pole.applyQuaternion(qc).add(aside[i]) } let j = joint(a, h, ARM, pole.clone())
       if (table) for (let n = 0; n < 8; n++) { const g = Math.max(.1 - gap(Q4.lerpVectors(a, j, .6)), .078 - gap(j), .075 - gap(Q4.lerpVectors(j, h, .35)), .064 - gap(Q4.lerpVectors(j, h, .7))); if (g < .001) break; pole.normalize(); pole.y += g * 7; j = joint(a, h, ARM, pole.clone()) } // swing the elbow up until the whole arm is clear
       const b = this.bend[i].copy(j).sub(a).addScaledVector(Q4.copy(h).sub(a), -.5); if (b.lengthSq() < .0009) b.copy(pole); b.normalize(); if (!table) b.applyQuaternion(Qi)
       const d = h.clone().sub(j).normalize(), q = new T.Quaternion().setFromUnitVectors(Y, d.negate()); if (this.kind === 'bat' || this.kind === 'racket' || golf) i ? q.slerp(this.iq, this.pair) : q.copy(this.iq); return { a, j, b: h, pole, q } })
@@ -185,6 +201,9 @@ export class Person {
   }
 }
 type Body = Parameters<Rig['pose']>[0]
+/** round shapes no arm may be in, from the middle of the head: where, and how big. The skull and its hair, a crown, a brim */
+const keepOff = (L: Look): number[][] => { const o = [[0, 0, 0, HEAD[0] + (L.hair ? .012 : 0), HEAD[1], HEAD[2]]]; if (L.hat || L.bush || L.cap) o.push([0, .17, -.03, .28, .16, .28]); if (L.hat) o.push([0, .06, -.01, .35, .05, .35]); if (L.bush) o.push([0, .1, -.01, .4, .07, .42]); if (L.cap) o.push([0, .13, .33, .15, .04, .12]); return o }
+/** what the last look at an arm would move it by */ const OUT = V(0, 0, 0)
 /** standing or sitting about */ const STILL = new Set(['idle', 'bench', 'sit', 'wait'])
 const ITEMS: Item[] = ['none', 'racket', 'bat', 'ball', 'phone', 'club', 'putter']
 /** how far down each club its head is */ export const CLUB = { club: .82, putter: .8 }

@@ -1,10 +1,11 @@
 // Does anything people can wear poke through anything else? node test/costumes.mjs
+// BY=20 lists the twenty worst poses for each thing, with how many spots; POSE=bat looks at those poses only.
 // Every mix of hair, hat and glasses is looked at from all round with the hat's own surface and what belongs under it drawn apart; then they're put through the poses of the games, and every corner that ends up inside something it shouldn't is measured.
 import { createServer } from 'vite'
 const root = process.env.SRC ?? 'src', any = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => 0 : any, apply: () => any, set: () => true })
 globalThis.location ??= { search: '' }; globalThis.document ??= { createElement: () => ({ getContext: () => any, style: {}, width: 0, height: 0 }) }; globalThis.innerHeight ??= 900
 const vite = await createServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', optimizeDeps: { noDiscovery: true } }), P = await vite.ssrLoadModule(`/${root}/tv/person.ts`), { HEAD } = await vite.ssrLoadModule(`/${root}/tv/rig.ts`), T = await vite.ssrLoadModule('three'), V = (x, y, z) => new T.Vector3(x, y, z), hyp = Math.hypot, scene = new T.Scene(), t0 = Date.now()
-const worst = {}, note = (key, mm, where) => { const o = worst[key] ??= { mm: 0, where: '', n: 0, all: 0 }; o.all++; if (mm > 15) o.n++; if (mm > o.mm) { o.mm = mm; o.where = where } }
+const BY = process.env.BY, by = {}, worst = {}, note = (key, mm, where) => { if (BY && mm > 15 && / in /.test(key)) { const n = where.replace(/, look.*/, '').split(', ').pop(), q = (by[key] ??= {})[n] ??= { mm: 0, n: 0, where }; q.n++; if (mm > q.mm) { q.mm = mm; q.where = where } } const o = worst[key] ??= { mm: 0, where: '', n: 0, all: 0 }; o.all++; if (mm > 15) o.n++; if (mm > o.mm) { o.mm = mm; o.where = where } }
 const HAIR = ['bald', 'short', 'bun', 'tail', 'mullet'], HAT = ['bare', 'bucket', 'cap', 'bush', 'band'], dress = f => new P.Person(scene, P.lookOf(f), '#d9482b')
 /** the triangles of a person by what they are: skin, hair, hat and so on for the head, and the rest by its order in the body */
 function pieces(p) {
@@ -64,4 +65,5 @@ let frames = 0; for (const [name, p, t, g, h] of heads) if (h === 9 ? p.rig.bell
 // Nothing worn may come through, at all. Of what hangs or drapes, hardly a spot may be more than 15 mm inside. Where an arm goes through a head, a hat or a shirt only the pose can help, so that's told but not judged
 const OK = [[/^worn/, 1.5, 0], [/ground$/, 4, 0], [/^(hanging|shorts)/, Infinity, .003]], rows = Object.entries(worst).map(([k, o]) => { const [, mm, share] = OK.find(q => q[0].test(k)) ?? [0, Infinity, 1]; return [k, o.mm, o.n / o.all, o.mm > mm || o.n / o.all > share, o.where, share < 1] }).sort((a, b) => b[5] - a[5] || (a[0] < b[0] ? -1 : 1)), bad = rows.filter(r => r[3])
 console.log(`${heads.length} heads, ${frames} frames in ${((Date.now() - t0) / 1000).toFixed(1)} s. Worst in mm, share of spots more than 15 mm in:`); for (const r of rows) console.log(r[3] ? 'BAD' : r[5] ? ' ok' : '   ', r[1].toFixed(1).padStart(6), (r[2] * 100).toFixed(2).padStart(6) + '%', r[0].padEnd(28), r[4])
+if (BY) for (const [k, o] of Object.entries(by)) console.log(`${k}: ` + Object.entries(o).sort((a, b) => b[1].mm - a[1].mm).slice(0, +BY).map(([n, q]) => `${n} ${q.mm.toFixed(0)} (${q.n})`).join(', '))
 await vite.close(); console.log(bad.length ? 'FAILED' : 'ok'); process.exit(bad.length ? 1 : 0)
