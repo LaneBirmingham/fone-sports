@@ -13,7 +13,7 @@ export type Item = 'none' | 'racket' | 'bat' | 'ball' | 'phone' | 'club' | 'putt
 
 /** the four locals */
 const LOCAL_LOOKS: Look[] = [
-  { skin: '#efc3a0', shorts: '#8a6f9e', hair: '#f4f1ea', bun: true, specs: true, shoe: '#8a6f9e' }, { skin: '#d99b72', shorts: '#4a5a3a', hat: '#c23b2e', belly: 1.25, bare: true, shoe: '#4a5a3a' }, { skin: '#e2ab80', shorts: '#2f3f57', hair: '#e2b04a', tail: true }, { skin: '#d8a27a', shorts: '#5b4636', hair: '#7a4a24', mullet: true, bare: true, shoe: '#c23b2e' },
+  { skin: '#efc3a0', shorts: '#8a6f9e', hair: '#f4f1ea', bun: true, specs: true, shoe: '#8a6f9e', trim: '#fff3dc', cut: 0 }, { skin: '#d99b72', shorts: '#4a5a3a', hat: '#c23b2e', belly: 1.25, bare: true, shoe: '#4a5a3a', mo: '#cfc7b8', trim: '#c23b2e', cut: 0 }, { skin: '#e2ab80', shorts: '#2f3f57', hair: '#e2b04a', tail: true, trim: '#fff3dc', cut: 1 }, { skin: '#d8a27a', shorts: '#5b4636', hair: '#7a4a24', mullet: true, bare: true, shoe: '#c23b2e', mo: '#7a4a24', trim: '#f2c14e', cut: 2 },
 ]
 /** The neighbourhood fills any gaps in the field. */
 export const LOCALS = [['Nan', '#b69ad0'], ['Uncle Baz', '#e8e2d2'], ['Shaz', '#e58fa8'], ['Davo', '#5d6470']].map(([name, color], i) => ({ name, color, look: LOCAL_LOOKS[i] }))
