@@ -1,6 +1,6 @@
 // Backyard golf: nine short holes into sunken buckets. Real metres, real gravity, one ball at a time; no rendering in here.
 import { YARD, WASHING } from './yard-size.ts'
-import { clamp, curve, type P3 } from './timing.ts'
+import { STILL, clamp, curve, type P3 } from './timing.ts'
 
 export type Club = 'iron' | 'wedge' | 'putter'
 /** loft in radians; v is ball speed off a full swing; from and full are how far back the club goes for nothing and for everything, in degrees; min is the slowest swing that counts, deg/s */
@@ -142,12 +142,18 @@ export class Golf {
   /** the phone is about to come back through the ball, at T */
   swing(id: string, n: number, T: number, t: number) { if (id !== this.who.id || this.phase !== 'aim') return; this.swingN = n; this.phase = 'hit'; this.heard = false; this.power = .5; this.bend = this.turned = 0; this.hitAt = Math.max(t + 60, Math.min(T, t + 160)); this.from = [...this.who.p] }
   confirm(id: string, n: number, deg: number, twist: number) {
-    if (id !== this.who.id || n !== this.swingN || this.phase !== 'hit') return; const c = this.who.club; this.power = strength(c, deg); this.heard = true
+    if (id !== this.who.id || n !== this.swingN || this.phase !== 'hit' && !(this.phase === 'roll' && !this.heard && this.ball!.sim * 1000 < STILL)) return; const c = this.who.club; this.power = strength(c, deg); this.heard = true
     this.turned = twist; this.bend = c === 'putter' ? 0 : curve(twist)
+    if (this.phase === 'roll') { const sim = this.ball!.sim; this.fly(true); while (this.ball!.sim < sim && !this.ball!.done) this.ball!.step(); this.quiet = false } // word came just after the ball went: it goes as hard as it should have, from the start
   }
   private strike(t: number) {
-    const g = this.who, r = () => this.rnd() + this.rnd() + this.rnd() - 1.5, over = Math.max(0, this.power - 1.02), putt = g.club === 'putter'; g.strokes++; this.phase = 'roll'; this.t0 = t
-    this.ball = new Flight(this.course, g.p, g.club, this.power, g.aim + r() * (putt ? .012 : .034) + r() * over * 1.6, clamp(this.bend + r() * over * 3, -1.5, 1.5), b => this.emit({ type: 'bump', b })); this.emit({ type: 'strike', club: g.club, power: this.power, bend: this.bend })
+    const g = this.who, r = () => this.rnd() + this.rnd() + this.rnd() - 1.5, putt = g.club === 'putter'; g.strokes++; this.phase = 'roll'; this.t0 = t
+    this.luck = [r() * (putt ? .012 : .034), r(), r()]; this.fly(); this.emit({ type: 'strike', club: g.club, power: this.power, bend: this.bend })
+  }
+  private luck = [0, 0, 0]; private quiet = false
+  private fly(quiet = false) {
+    const g = this.who, over = Math.max(0, this.power - 1.02), [a, b, c] = this.luck; this.quiet = quiet
+    this.ball = new Flight(this.course, g.p, g.club, this.power, g.aim + a + b * over * 1.6, clamp(this.bend + c * over * 3, -1.5, 1.5), b => { if (!this.quiet) this.emit({ type: 'bump', b }) })
   }
   tick(t: number) {
     if (this.phase === 'tour' && t >= this.until) this.next(t, true)

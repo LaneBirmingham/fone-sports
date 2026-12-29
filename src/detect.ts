@@ -6,12 +6,12 @@ export type SwingEvent = { type: 'swing'; t: number; w: number } | { type: 'conf
 export const LEAD = 85
 
 const len = (v: Vec) => Math.hypot(v[0], v[1], v[2])
-const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]
+const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), n = s.length; return (s[n >> 1] + s[n - 1 >> 1]) / 2 }
 
 export class Detector {
   /** this player's usual top speed, deg/s */
   ref = 1000
-  private peaks: number[] = []; private dir: Vec = [0, 0, 0]
+  /** the last few, starting from what's usual for people, so one faint or furious practice swing doesn't decide how hard the next is */ private peaks = [1000]; private dir: Vec = [0, 0, 0]
   /** a movement like a swing but too small to count has just ended: when it was fastest, else 0 */ weak = 0; private low = 0; private tLow = 0
   private live = false; private peak = 0; private tFire = -1e9; private tPeak = 0; private at: Vec = [0, 0, 0]; private prev = 0
   get on() { return Math.min(620, Math.max(400, this.ref * .45)) }
@@ -25,12 +25,12 @@ export class Detector {
       // Without a thumb down nothing is consumed, so a stray wave can't swallow the real swing after it.
       if (!held || m < this.on || m <= was || a < 14 || t - this.tFire < 380) return null
       const along = (g[0] * this.dir[0] + g[1] * this.dir[1] + g[2] * this.dir[2]) / (m * (len(this.dir) || 1))
-      if (this.peaks.length > 0 && along < -.45 && m < this.ref * .7) return null // a big backswing
+      if (this.peaks.length > 1 && along < -.45 && m < this.ref * .7) return null // a big backswing
       this.live = true; this.low = 0; this.tFire = t; this.peak = m; this.tPeak = t; this.at = g
       return { type: 'swing', t, w: m }
     }
     if (m > this.peak) { this.peak = m; this.tPeak = t; this.at = g }
-    else if (m < this.peak * .88 || t - this.tFire > 320) {
+    else if (m < this.peak * .88 || t - this.tPeak > 30 && t - this.tFire > 150 /* an arm can stay fast for a while after its peak, and the ball is waiting to hear how hard it was */ || t - this.tFire > 320) {
       this.live = false; this.learn()
       return { type: 'confirm', t, tPeak: this.tPeak, peak: this.peak }
     }
@@ -39,7 +39,7 @@ export class Detector {
   private learn() {
     if (this.peak < 480) return
     this.peaks.push(this.peak); if (this.peaks.length > 7) this.peaks.shift()
-    const top = Math.max(...this.peaks); this.ref = median(this.peaks.filter(p => p > top * .62)) // a backswing that slipped in early isn't a swing
+    const mid = median(this.peaks); this.ref = median(this.peaks.filter(p => p > mid * .62)) // a backswing that slipped in early isn't a swing. Not measured from the fastest: one wild whip would leave every usual swing after it with no power at all
     for (let i = 0; i < 3; i++) this.dir[i] = this.dir[i] * .7 + this.at[i] / this.peak * .3
   }
 }

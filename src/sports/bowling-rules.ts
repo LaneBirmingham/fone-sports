@@ -1,5 +1,5 @@
 // Tenpin on the garden path. Real pin physics in real metres, foul line at z = 0 and pins down the -z end; no rendering in here.
-import { Timing, lerp, clamp, curve } from './timing.ts'
+import { STILL, Timing, lerp, clamp, curve } from './timing.ts'
 export type Bowler = { id: string; name: string; rolls: number[] }
 export type BowlingEvent =
   | { type: 'turn'; b: Bowler; frame: number; second: boolean } | { type: 'throw'; n: number } | { type: 'release'; kmh: number; hook: number } | { type: 'hit'; speed: number; x: number } | { type: 'clatter'; n: number }
@@ -64,10 +64,11 @@ export class Bowling {
   swing(id: string, n: number, t: number, late = 0) {
     if (id !== this.who.id || this.phase !== 'aim') return
     const h = this.hist.filter(h => h.t < t - 180).at(-1); if (h) this.x = h.x; else if (this.hist.length) this.x = this.hist[0].x // the thumb drags as the arm goes, so aim is where it was just before
-    this.n = n; this.power = .5; this.hook = this.turned = 0; this.phase = 'throw'; this.thrownAt = t - clamp(late - 50, 0, 170); this.emit({ type: 'throw', n })
+    this.n = n; this.power = .5; this.hook = this.turned = 0; this.sure = false; this.phase = 'throw'; this.thrownAt = t - clamp(late - 50, 0, 170); this.emit({ type: 'throw', n })
   }
   confirm(id: string, n: number, power: number, twist: number) {
-    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && this.phase !== 'roll') return; this.power = power; this.turned = twist; this.hook = curve(twist)
+    if (id !== this.who.id || n !== this.n || this.phase !== 'throw' && (this.phase !== 'roll' || this.sure || this.hitAt || this.sim / PACE * 1000 > STILL)) return; this.power = power; this.turned = twist; this.hook = curve(twist); this.sure = true
+    if (this.phase === 'roll') { const [, a, v] = this.send(), was = this.b.linvel(); this.b.setLinvel({ x: Math.sin(a) * v, y: was.y, z: -Math.cos(a) * v }, true); this.b.setAngvel({ x: -v / LANE_M.r, y: 0, z: 0 }, true); this.b.collider(0).setMass(this.heavy) } // word came just after the ball went: it takes its real speed from there
   }
   /** how far a curve takes it sideways by the pins */
   private drift(v: number) { const T = (-LANE_M.head - .3) / v - .45; return this.hook * BEND * (T * T / 2 + .45 * T / 2 + .034) }
@@ -76,10 +77,14 @@ export class Bowling {
     const L = -LANE_M.head - .1, end = x + Math.tan(a) * L + this.drift(v), off = this.pins.filter(p => p.up).map(p => p.p[0] - end).sort((p, q) => Math.abs(p) - Math.abs(q))[0] ?? 0, gap = Math.abs(off) - .14
     return gap > 0 && gap < .13 ? a + Math.sign(off) * gap / L : a
   }
+  private luck = [0, 0]; /** how hard it was is known */ private sure = false
+  /** a curling ball drives on through */ private get heavy() { return 3 + 3.3 * Math.abs(this.hook) }
+  /** where it leaves from, which way and how fast */
+  private send() { const wild = 1 + Math.max(0, this.power - .82) * 4, v = lerp(4.9, 7.2, this.power), x = this.x + this.luck[0] * .012 * wild; return [x, this.kind(x, this.luck[1] * .02 * wild, v), v] }
   private release(t: number) {
-    const R = this.R, g = () => this.rnd() + this.rnd() + this.rnd() - 1.5, wild = 1 + Math.max(0, this.power - .82) * 4, v = lerp(4.9, 7.2, this.power), x = this.x + g() * .012 * wild, a = this.kind(x, g() * .02 * wild, v)
+    const R = this.R, g = () => this.rnd() + this.rnd() + this.rnd() - 1.5; this.luck = [g(), g()]; const [x, a, v] = this.send()
     this.b = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, LANE_M.r, -.1).setLinvel(Math.sin(a) * v, 0, -Math.cos(a) * v).setAngvel({ x: -v / LANE_M.r, y: 0, z: 0 }).setCcdEnabled(true))
-    this.w.createCollider(R.ColliderDesc.ball(LANE_M.r).setMass(3 + 3.3 * Math.abs(this.hook) /* a curling ball drives on through */).setFriction(.12).setRestitution(.2), this.b); this.phase = 'roll'; this.releasedAt = this.t0 = t; this.acc = 0; this.sim = 0; this.emit({ type: 'release', kmh: Math.round(v * 3.6), hook: this.hook })
+    this.w.createCollider(R.ColliderDesc.ball(LANE_M.r).setMass(this.heavy).setFriction(.12).setRestitution(.2), this.b); this.phase = 'roll'; this.releasedAt = this.t0 = t; this.acc = 0; this.sim = 0; this.emit({ type: 'release', kmh: Math.round(v * 3.6), hook: this.hook })
   }
   private step() {
     const b = this.b; this.sim += STEP; let p = b.translation(), v = b.linvel()

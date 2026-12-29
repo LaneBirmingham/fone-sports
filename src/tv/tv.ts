@@ -141,7 +141,7 @@ function msg(id: string, m: Msg) {
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
     case 'small': { const w = who(id); if (mode === 'play' && w) view!.small?.(w, m.T); return }
-    case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); return }
+    case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); rec({ pk: m, id, at: Math.round(t) }); return }
   }
 }
 /** tennis is one player a phone, and four always play two against two */

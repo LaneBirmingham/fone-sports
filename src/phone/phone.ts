@@ -14,7 +14,7 @@ type Stage = 'find' | 'scan' | 'tap' | 'nomotion' | 'practice' | 'play'
 type Cue = { big: string; sub?: string; mode?: 'swing' | 'tap' | 'aim' | 'menu' | 'golf' | 'flick'; min?: number; /** golf: far enough back, in degrees */ zone?: [number, number]; name?: string; color?: string; choices?: { k: string; label: string; sub?: string; on?: boolean }[]; quit?: boolean; buzz?: number | number[]; key?: string; stats?: boolean }
 let stage: Stage = 'find', link: PhoneLink, room = '', cue: Cue = { big: '' }, me = { name: '', color: '#e4572e' }
 const det = new Detector(), path = new Path(), club = new ClubSwing(), gentle = new Gentle()
-let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = [], bad = false, games = 0, since = 0, up = false, tremble = 0, tv: Caster | null = null, stopping = false, spare = '', here = false, dropT = 0
+let gripAt = -1e9, gripped = false, lastMotion = 0, seq = 0, swingN = Date.now() % 1e6, /** the swing on its way: a thumb that slips and lands again counts too, so its peak can't go by the last number */ goN = 0, quat: Quat = [0, 0, 0, 1], note = '', noteT = -1e9, buf: any[] = [], leaving = false, spot = false, known = false, home = false, keep = false, wearing = false, fit = '', taken: number[] = [], bad = false, games = 0, since = 0, up = false, tremble = 0, tv: Caster | null = null, stopping = false, spare = '', here = false, dropT = 0
 
 const root = document.body, $ = (id: string) => document.getElementById(id)!
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
@@ -122,8 +122,8 @@ function motion(e: DeviceMotionEvent) {
   send(ev, t)
 }
 function send(ev: SwingEvent, t: number) {
-  if (ev.type === 'swing') { swingN++; buf.push([Math.round(t), 'swing', swingN, Math.round(ev.w)]); link.sure({ k: 'sw', n: swingN, T: ev.t + link.offset }); if (cue.mode !== 'golf') sfx.whoosh(.5) }
-  else { const x = { rise: +path.rise(ev.tPeak).toFixed(2), twist: Math.round(path.twist(ev.tPeak)) }; buf.push([Math.round(t), 'peak', swingN, Math.round(ev.peak), x.rise, x.twist, Math.round(ev.back ?? 0)]); link.sure({ k: 'pk', n: swingN, T: ev.tPeak + link.offset, peak: Math.round(ev.peak), ref: Math.round(det.ref), ...(cue.mode === 'golf' ? { golf: Math.round(ev.back ?? 0) } : {}), ...x }) }
+  if (ev.type === 'swing') { goN = ++swingN; buf.push([Math.round(t), 'swing', goN, Math.round(ev.w)]); link.sure({ k: 'sw', n: goN, T: ev.t + link.offset }); if (cue.mode !== 'golf') sfx.whoosh(.5) }
+  else { const x = { rise: +path.rise(ev.tPeak).toFixed(2), twist: Math.round(path.twist(ev.tPeak)) }; buf.push([Math.round(t), 'peak', goN, Math.round(ev.peak), x.rise, x.twist, Math.round(ev.back ?? 0)]); link.sure({ k: 'pk', n: goN, T: ev.tPeak + link.offset, peak: Math.round(ev.peak), ref: Math.round(det.ref), ...(cue.mode === 'golf' ? { golf: Math.round(ev.back ?? 0) } : {}), ...x }) }
 }
 function learned() { stage = 'play'; navigator.vibrate?.([40, 50, 40]); sfx.join(); link.slow({ k: 'ready' }); hello(); paint() }
 

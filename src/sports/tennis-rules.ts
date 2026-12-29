@@ -1,6 +1,6 @@
 // Doubles, the way Wii Sports played it: everyone runs themselves, you time the swing. One person can work both
 // players on a side, so a missed volley at the net still leaves the player at the back. No rendering in here.
-import { Timing, lerp, clamp, meet, type P3 } from './timing.ts'
+import { STILL, Timing, lerp, clamp, meet, type P3 } from './timing.ts'
 export type Side = 1 | -1
 export type Body = { owner: string | null; side: Side; net: boolean; x: number; z: number; fx: number; fz: number; gx: number; gz: number; m0: number; m1: number; swingAt: number }
 type Seg = { t0: number; p: P3; v: P3; g: number }
@@ -106,22 +106,30 @@ export class Tennis {
   }
   /** the true peak lands a moment after the swing fires, with its exact time, strength and direction */
   confirm(id: string, n: number, T: number, power: number, rise: number) {
+    const g = this.sent; if (g && g.h.n === n && !g.h.sure && g.h.b.owner === id && this.phase === 'rally' && !this.pend && this.now - g.t < STILL) { g.h.power = power; g.h.rise = rise; g.h.sure = true; this.again(); return }
     const p = this.pend; if (!p || p.n !== n || p.b.owner !== id || p.sure) return
     p.power = power; p.rise = rise; p.sure = true; const c = this.contacts.find(c => c.b === p.b)
     const e = T - this.timing.bias(id) - (this.phase === 'serve' ? this.tossAt + APEX : c!.t); if (Math.abs(e) < Math.abs(p.e) || Math.abs(e - p.e) < 60) p.e = e
   }
 
-  private launch(h: Pending, t: number) {
+  /** the ball last hit, and everything as it was just before */ private sent: { h: Pending; t: number; luck: number[]; i: number; was: ReturnType<Tennis['keep']> } | null = null; /** where the ball was going until it was known how hard it was hit, and when that was */ private fixed: { segs: Seg[]; t: number } | null = null; private now = 0
+  private keep() { const { segs, bounced, phase, rally, best, contacts, bot } = this; return { now: { segs, bounced, phase, rally, best, contacts, bot, slips: { ...this.slips }, last: { ...this.last }, pace: { ...this.pace } }, bodies: this.bodies.map(({ x, z, fx, fz, gx, gz, m0, m1 }) => ({ x, z, fx, fz, gx, gz, m0, m1 })) } }
+  /** Word of how hard it was hit came just after the ball went: it's hit again from the same moment, with the same luck, and nobody hears it twice. */
+  private again() { const s = this.sent!; this.fixed = { segs: this.segs, t: this.now }; Object.assign(this, s.was.now); this.bodies.forEach((b, i) => Object.assign(b, s.was.bodies[i])); s.i = 0; this.launch(s.h, s.t, true); for (const b of this.bodies) this.pos(b, this.now) }
+  private chance() { const s = this.sent!; return s.luck[s.i++] ??= this.rnd() }
+
+  private launch(h: Pending, t: number, again = false) {
+    if (!again) { this.sent = { h, t, luck: [], i: 0, was: this.keep() }; this.fixed = null }
     if (h.n && this.phase === 'rally' && Math.abs(h.e) < 60) this.slips[h.b.side] *= .8
     const { b } = h, s = b.side, o = -s as Side, serve = this.phase === 'serve', c = h.p, q = serve ? clamp(1 - Math.abs(h.e) / 300, 0, 1) : clamp(1 - Math.abs(h.e) / 260, 0, 1)
     const fast = serve && Math.abs(h.e) < 75, volley = !serve && this.up(b), lob = !serve && h.rise > .72 && h.power < .85, was = this.contacts.find(k => k.b === b)?.stretch ?? 0, heat = this.heat
     // a ball they only just got to comes back softer, and that's the chance to put it away
-    const power = h.power * (1 - .5 * clamp(was, 0, 1)), wild = (this.rnd() - .5) * (.8 + 4.5 * heat)
+    const power = h.power * (1 - .5 * clamp(was, 0, 1)), wild = (this.chance() - .5) * (.8 + 4.5 * heat)
     // a clean hit finds the gap: away from whoever is at the back
-    const rear = this.team(o).find(m => !this.up(m)) ?? b, clean = h.n && !serve ? clamp((q - .65) / .25, 0, 1) : 0, gap = (rear.gx + o * SIDE > 0 ? -1 : 1) * clean * (this.rnd() + .3) * 2.5 * (.3 + .7 * heat)
+    const rear = this.team(o).find(m => !this.up(m)) ?? b, clean = h.n && !serve ? clamp((q - .65) / .25, 0, 1) : 0, gap = (rear.gx + o * SIDE > 0 ? -1 : 1) * clean * (this.chance() + .3) * 2.5 * (.3 + .7 * heat)
     let tx = clamp(s * h.e / 200 * 2.9 * (1 + .35 * heat) + wild + gap, -3.15, 3.15), tz = o * (lob ? 5.6 : lerp(3.5, 5.6, power)), total = lerp(1720, 1080, power * lerp(.6, 1, q)) * (1 - .3 * heat) * (1 - .1 * clean)
     if (volley) { total *= .86; tz = o * lerp(3.4, 5.2, power) } if (lob) total = 2000
-    if (serve) { const d = -Math.sign(b.x || 1); tx = clamp(d * 1.7 + o * .4 + (this.rnd() - .5) * 1.3, -3.1, 3.1); tz = o * 3; total = fast ? 1150 : lerp(1700, 1480, h.power) }
+    if (serve) { const d = -Math.sign(b.x || 1); tx = clamp(d * 1.7 + o * .4 + (this.chance() - .5) * 1.3, -3.1, 3.1); tz = o * 3; total = fast ? 1150 : lerp(1700, 1480, h.power) }
     const T1 = total * .6, T2 = total * .4, a = T1 / 1000, dz = Math.abs(c[2]) + Math.abs(tz), n = a * Math.abs(c[2]) / dz, hn = lob ? 4.1 : fast ? 1.62 : Math.max(lerp(2.35, 1.6, power), 1.55)
     const A = (hn - c[1]) / n, B = (.09 - c[1]) / a, g = 2 * (A - B) / (a - n), vy = A + g * n / 2, vx = (tx - c[0]) / a, vz = (tz - c[2]) / a, cz = o * (COURT.back - .1), T2s = T2 / 1000, cx = clamp(tx + vx * Math.abs((cz - tz) / vz) * .7, -4.4, 4.4)
     this.segs = [{ t0: t, p: c, v: [vx, vy, vz], g }, { t0: t + T1, p: [tx, .09, tz], v: [(cx - tx) / T2s, (.96 + 4.9 * T2s * T2s) / T2s, (cz - tz) / T2s], g: 9.8 }]
@@ -137,16 +145,17 @@ export class Tennis {
     this.contacts.push({ b: deep, t: t + total, p: [cx, 1.05, cz], stretch, w: clamp(1 - .3 * (1 - kind) * clamp((stretch - .4) / .6, 0, 1) - .35 * heat + .3 * kind, .5, 1.25), out }); this.go(deep, out ? gx - Math.sign(far) * (cross ? 2.9 : clamp(Math.abs(far) * .35, .9, 1.8)) : gx, cz + o * FRONT, t + 130, total * .7)
     if (up && !this.contacts.some(k => k.b === up)) this.go(up, cx > 0 ? -1.5 : 1.5, o * COURT.net, t + 150, 700)
     if (serve) this.go(b, lerp(-s * SIDE, b.x, .3), s * COURT.back, t + 300, 700); else if (!volley) this.go(b, lerp(-s * SIDE, b.x, .5), s * (COURT.back + .2), t + 260, 800)
-    const k = this.contacts.length > 1 && !this.contacts[0].b.owner && this.rnd() < .45 ? this.contacts[0] : this.contacts.at(-1)!
+    const k = this.contacts.length > 1 && !this.contacts[0].b.owner && this.chance() < .45 ? this.contacts[0] : this.contacts.at(-1)!
     if (!k.b.owner && !k.out) { // the harder the ball is to reach, the more they miss
       const L = this.level(k.b), miss = (lerp(.14, .008, L) + k.stretch * lerp(.4, .04, L)) * (1 - .85 * clamp(1 - this.rally / 8, 0, 1)), foe = this.team(s).find(m => !this.up(m)) ?? b, open = foe.gx + s * SIDE > 0 ? -1 : 1
-      const aim = this.rnd() < .31 + .49 * L ? open * o * Math.max(0, 10 + 124 * L) : 0 // into the space, once they mean it
-      this.bot = { b: k.b, at: k.t - 85, e: this.rnd() < miss ? 999 : clamp(aim + (this.rnd() + this.rnd() - 1) * 130, -190, 190), power: Math.max(0, .05 + .38 * L) + this.rnd() * .5, rise: this.rnd() < .08 ? .9 : 0 }
+      const aim = this.chance() < .31 + .49 * L ? open * o * Math.max(0, 10 + 124 * L) : 0 // into the space, once they mean it
+      this.bot = { b: k.b, at: k.t - 85, e: this.chance() < miss ? 999 : clamp(aim + (this.chance() + this.chance() - 1) * 130, -190, 190), power: Math.max(0, .05 + .38 * L) + this.chance() * .5, rise: this.chance() < .08 ? .9 : 0 }
     }
-    this.emit({ type: 'hit', b, e: h.e, q, power: h.power, n: h.n, serve, fast, volley, lob, auto: serve && this.auto })
+    if (!again) this.emit({ type: 'hit', b, e: h.e, q, power: h.power, n: h.n, serve, fast, volley, lob, auto: serve && this.auto })
   }
 
   tick(t: number) {
+    this.now = t
     for (const b of this.bodies) this.pos(b, t)
     if (this.phase === 'serve') {
       if (this.remindBy && t >= this.remindBy) { this.remindBy = 0; this.emit({ type: 'remind', b: this.server }) }
@@ -179,12 +188,12 @@ export class Tennis {
       const u = (Math.min(t, this.pend ? this.pend.at : t) - this.tossAt) / 1000, top = APEX / 1000, y = 1.02 + 9.4 * (u * top - u * u / 2), p: P3 = [lerp(rest[0], b.x + b.side * .3, clamp(u * 3, 0, 1)), Math.max(1.02, y), rest[2]]
       return this.pend ? this.toward(p, t) : p
     }
-    const f = this.at(t); return this.pend ? this.toward(f, t) : f
+    let f = this.at(t); const x = this.fixed; if (x && t < x.t + 100) { const w = this.at(t, x.segs), k = clamp((t - x.t) / 100, 0, 1); f = [lerp(w[0], f[0], k), lerp(w[1], f[1], k), lerp(w[2], f[2], k)] } return this.pend ? this.toward(f, t) : f // no jump
   }
   private toward(f: P3, t: number): P3 { const h = this.pend!, k = clamp(1 - (h.at - t) / 80, 0, 1); return [lerp(f[0], h.p[0], k), lerp(f[1], h.p[1], k), lerp(f[2], h.p[2], k)] }
-  at(t: number): P3 {
-    const s = this.segs[1] && t >= this.segs[1].t0 ? this.segs[1] : this.segs[0], d = (t - s.t0) / 1000; let y = s.p[1] + s.v[1] * d - s.g * d * d / 2
-    if (s === this.segs[1] && y < .09) { const T = 2 * s.v[1] / s.g, u = d - T, v = s.v[1] * .5; y = Math.max(.09, .09 + v * u - s.g * u * u / 2) }
+  at(t: number, segs = this.segs): P3 {
+    const s = segs[1] && t >= segs[1].t0 ? segs[1] : segs[0], d = (t - s.t0) / 1000; let y = s.p[1] + s.v[1] * d - s.g * d * d / 2
+    if (s === segs[1] && y < .09) { const T = 2 * s.v[1] / s.g, u = d - T, v = s.v[1] * .5; y = Math.max(.09, .09 + v * u - s.g * u * u / 2) }
     return [s.p[0] + s.v[0] * d, y, s.p[2] + s.v[2] * d]
   }
 }
