@@ -66,8 +66,8 @@ const SOCK = '#fbf4e4'
 type Lock = { d: P3; l: number; g: number; r: number; r2: number; c: string }
 /** the shirt from behind, up from the chest: [height, wide, deep] */ const BACK = [[-.2, .225, .186], [-.04, .264, .192], [.06, .274, .181], [.125, .254, .156], [.165, .194, .13], [.19, .132, .118], [.22, .11, .106]]
 const kd = V(0, 0, 0), kp = V(0, 0, 0), ke = V(0, 0, 0)
-/** moves a spot out of a limb */
-const keepOff = (v: T.Vector3, A: T.Vector3, B: T.Vector3, r: number) => { kd.copy(B).sub(A); kp.copy(A).addScaledVector(kd, clamp(ke.copy(v).sub(A).dot(kd) / kd.lengthSq(), 0, 1)); ke.copy(v).sub(kp); const d = ke.length(); if (d < r && d > 1e-4) v.copy(kp).addScaledVector(ke, r / d) }
+/** moves a spot out of a limb, and says whether it had to */
+const keepOff = (v: T.Vector3, A: T.Vector3, B: T.Vector3, r: number) => { kd.copy(B).sub(A); kp.copy(A).addScaledVector(kd, clamp(ke.copy(v).sub(A).dot(kd) / kd.lengthSq(), 0, 1)); ke.copy(v).sub(kp); const d = ke.lengthSq(); if (d >= r * r || d < 1e-8) return false; v.copy(kp).addScaledVector(ke, r / Math.sqrt(d)); return true }
 /** how far up from here a limb is left behind for good */
 const clears = (v: T.Vector3, U: T.Vector3, A: T.Vector3, B: T.Vector3, r: number) => {
   let t = 0; for (const c of [A, B]) { ke.copy(v).sub(c); const b = ke.dot(U), q = b * b - ke.lengthSq() + r * r; if (q > 0) t = Math.max(t, Math.sqrt(q) - b) }
@@ -142,16 +142,16 @@ export class Rig {
   }
   /** A ponytail, a low bun or the back of a mullet: held by the head, pulled by the ground, and lying on the neck, back and shoulders rather than in them. */
   private dangle(o: Parameters<Rig['pose']>[0]) {
-    const H = this.hang; if (!H.length) return; const h = this.head, p = Rig.u, at = Rig.p, t = Rig.Z, W = Rig.X, N = Rig.n, qi = Rig.q.copy(o.qc).invert(), out = Rig.o.set(0, -.3, -1).applyQuaternion(h.quaternion).applyQuaternion(qi).setY(0).normalize(), off = (v: T.Vector3, r: number) => {
-      for (let m = 0; m < 3; m++) { for (const l of o.arms) keepOff(v, l.a, l.j, .108 + r)
-      v.sub(o.chest).applyQuaternion(qi); const y = v.y; if (y < .23 && y > -.4) { let i = 0; while (i < BACK.length - 2 && y > BACK[i + 1][0]) i++; const [y0, w0, d0] = BACK[i], [y1, w1, d1] = BACK[i + 1], k = clamp((y - y0) / (y1 - y0), 0, 1), w = lerp(w0, w1, k) + r, d = lerp(d0, d1, k) + r, C = (v.x / w) ** 2 + (v.z / d) ** 2 - 1
-        if (C < 0) { const A = (out.x / w) ** 2 + (out.z / d) ** 2, B = v.x * out.x / w / w + v.z * out.z / d / d; v.addScaledVector(out, (Math.sqrt(B * B - A * C) - B) / A) } } /* out on the side it hangs down */ v.applyQuaternion(o.qc).add(o.chest) } }
+    const H = this.hang; if (!H.length) return; const h = this.head, p = Rig.u, at = Rig.p, t = Rig.Z, W = Rig.X, N = Rig.n, qi = Rig.q.copy(o.qc).invert(), out = Rig.o.set(0, -.3, -1).applyQuaternion(h.quaternion).applyQuaternion(qi).setY(0).normalize(), off = (v: T.Vector3, r: number) => { v.sub(o.chest).applyQuaternion(qi)
+      for (let m = 0, hit = true; m < 3 && hit; m++) { hit = keepOff(v, S[0], S[1], .108 + r); hit = keepOff(v, S[2], S[3], .108 + r) || hit; const y = v.y; if (y < .23 && y > -.4) { let i = 0; while (i < BACK.length - 2 && y > BACK[i + 1][0]) i++; const [y0, w0, d0] = BACK[i], [y1, w1, d1] = BACK[i + 1], k = clamp((y - y0) / (y1 - y0), 0, 1), w = lerp(w0, w1, k) + r, d = lerp(d0, d1, k) + r, C = (v.x / w) ** 2 + (v.z / d) ** 2 - 1
+        if (C < 0) { hit = true; const A = (out.x / w) ** 2 + (out.z / d) ** 2, B = v.x * out.x / w / w + v.z * out.z / d / d; v.addScaledVector(out, (Math.sqrt(B * B - A * C) - B) / A) } } /* out on the side it hangs down */ } v.applyQuaternion(o.qc).add(o.chest) }
+    const S = Rig.sl; for (let i = 0; i < 4; i++) S[i].copy(i & 1 ? o.arms[i >> 1].j : o.arms[i >> 1].a).sub(o.chest).applyQuaternion(qi) // the sleeves, as the chest sees them
     W.set(1, 0, 0).applyQuaternion(h.quaternion); H.forEach((r, i) => {
       if (!i) at.set(...r.d).applyQuaternion(h.quaternion).add(h.position); else { p.set(...r.d).applyQuaternion(h.quaternion); p.y -= r.g; p.normalize().multiplyScalar(r.l); c0.copy(at); at.add(p); off(at, r.r2 * .9); t.copy(at).sub(c0).normalize() }
       if (!i) t.set(...H[1].d).applyQuaternion(h.quaternion).normalize(); N.copy(W).cross(t).normalize(); nn.copy(N).cross(t).normalize(); this.ring(i, 8, at, nn, N, r.r, r.r2)
       for (let j = 0; j < 8; j++) { const n = (i * 8 + j) * 3; p.fromArray(this.rp, n); off(p, .004); p.toArray(this.rp, n) } }); this.flush(H.length, 8)
   }
-  private static p = V(0, 0, 0); private static o = V(0, 0, 0); private static n = V(0, 0, 0); private static X = V(0, 0, 0); private static Z = V(0, 0, 0); private static q = new T.Quaternion(); private static u = V(0, 0, 0)
+  private static sl = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)]; private static p = V(0, 0, 0); private static o = V(0, 0, 0); private static n = V(0, 0, 0); private static X = V(0, 0, 0); private static Z = V(0, 0, 0); private static q = new T.Quaternion(); private static u = V(0, 0, 0)
   dispose() { this.g.traverse(o => (o as T.Mesh).geometry?.dispose()) }
 }
 
