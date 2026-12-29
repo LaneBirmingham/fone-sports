@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { V, rnd, rr, type P3 } from './build'
-import { LOW, SOFT } from './fx'
+import { CAST, LOW, SOFT } from './fx'
 export const wind = { value: 0 }
 /** round patches mown short: x, z, radius. A radius of 0 is no patch. */
 export const cuts = { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, strip = { value: new T.Vector4() }
@@ -25,32 +25,40 @@ uniform vec3 uCut[3];
 float mown(vec2 p){ float m = 0.; for (int i = 0; i < 3; i++) if (uCut[i].z > 0.) m = max(m, 1. - smoothstep(uCut[i].z - .07, uCut[i].z + .05, length(p - uCut[i].xy))); return m; }
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-vec3 lawn(vec2 p){
+vec3 plain(vec2 p){
   float inside = step(abs(p.x), 13.) * step(-14.5, p.y), n = vn(p * .55) * .6 + vn(p * 1.7 + 7.) * .4;
   float s = sin((p.x + vn(p * .8) * .16) * 2.42); float stripe = smoothstep(-.18, .18, s);
   vec3 a = vec3(.205, .335, .080), b = vec3(.252, .388, .095), dry = vec3(.44, .41, .16), far = vec3(.27, .37, .10);
   vec3 c = mix(mix(a, b, .5), mix(a, b, stripe), inside); c = mix(c, dry, smoothstep(.56, .9, n) * .42); c = mix(c, far, (1. - inside) * .6); c *= .9 + .2 * vn(p * 5.);
-  float e = min(13. - abs(p.x), p.y + 14.5); c *= mix(1., mix(.5, 1., smoothstep(-.02, .75, e)), inside); float w = mown(p); vec2 q = floor(p * 1.55); return mix(c, mix(vec3(.30, .50, .115), vec3(.335, .54, .13), mod(q.x + q.y, 2.)) * (.94 + .12 * vn(p * 9.)), w); }`
+  float e = min(13. - abs(p.x), p.y + 14.5); c *= mix(1., mix(.5, 1., smoothstep(-.02, .75, e)), inside); return c; }
+${CAST ? 'uniform sampler2D uLawn; vec3 grown(vec2 p){ return texture2D(uLawn, abs(p.x) < 14. && p.y > -15.5 && p.y < 16.5 ? vec2((p.x + 14.) / 56., (p.y + 15.5) / 32.) : p.yx / vec2(220., 110.) + vec2(.75, .5)).rgb; }' : 'vec3 grown(vec2 p){ return plain(p); }'}
+vec3 lawn(vec2 p){ vec3 c = grown(p); float w = mown(p); if (w <= 0.) return c; vec2 q = floor(p * 1.55); return mix(c, mix(vec3(.30, .50, .115), vec3(.335, .54, .13), mod(q.x + q.y, 2.)) * (.94 + .12 * vn(p * 9.)), w); }`
+/** On a TV the lawn is painted once: the yard finely on the left, everything beyond it on the right. Working it out for every pixel of every picture was a third of what a picture costs. */
+const painted = CAST ? new T.WebGLRenderTarget(2048, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, anisotropy: 4, colorSpace: T.SRGBColorSpace }) : null, uLawn = { value: painted?.texture ?? null }
+export function paintLawn(r: T.WebGLRenderer) {
+  if (!painted) return; const m = new T.ShaderMaterial({ depthTest: false, uniforms: { uCut: cuts, uLawn: { value: null } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `varying vec2 u;\n${LAWN}\nvoid main(){ gl_FragColor = vec4(plain(u.x < .5 ? vec2(u.x * 56. - 14., u.y * 32. - 15.5) : (u - vec2(.75, .5)).yx * vec2(110., 220.)), 1.); }` }), g = new T.PlaneGeometry(2, 2), o = new T.Mesh(g, m); o.frustumCulled = false
+  r.setRenderTarget(painted); r.render(o, new T.Camera()); r.setRenderTarget(null); g.dispose(); m.dispose()
+}
 const MOVE = 'uniform float uT; vec2 gust(vec2 p){ float g = sin(p.x * .32 + p.y * .21 - uT * 1.15) * .5 + .5; return vec2(.6 + g, .35 * g) * (.55 + .45 * sin(uT * 3.1 + p.x * 1.7 + p.y * 2.3)); }'
 
 export function lawnMesh(g: T.BufferGeometry) {
   const m = new T.MeshLambertMaterial({ color: '#fff' }); m.onBeforeCompile = s => {
-    s.uniforms.uCut = cuts; s.vertexShader = 'varying vec2 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;')
+    s.uniforms.uCut = cuts; s.uniforms.uLawn = uLawn; s.vertexShader = 'varying vec2 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;')
     s.fragmentShader = `varying vec2 vP;\n${LAWN}\n` + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = lawn(vP);') }
-  const o = new T.Mesh(g, m); o.receiveShadow = true; return o
+  const o = new T.Mesh(g, m); o.receiveShadow = true; o.renderOrder = 4 /* after what stands on it, and the sky last: most of both is covered, and not every graphics chip finds that out by itself */; return o
 }
 /** Blades: three bent leaves a tuft, coloured from the lawn under them and lit as if they were flat ground, so they add texture without specks. */
 export function blades(n: number, place: (i: number) => [x: number, z: number, size: number], geo = tuft()) {
   const m = new T.MeshLambertMaterial({ side: T.DoubleSide }); m.onBeforeCompile = s => {
-    s.uniforms.uT = wind; s.uniforms.uCut = cuts; s.uniforms.uStrip = strip
+    s.uniforms.uT = wind; s.uniforms.uCut = cuts; s.uniforms.uLawn = uLawn; s.uniforms.uStrip = strip
     s.vertexShader = `varying vec3 vC; uniform vec4 uStrip; ${MOVE}\n${LAWN}\n` + s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = position; vec2 w = instanceMatrix[3].xz; vec2 sd = abs(w - uStrip.xy) - uStrip.zw * .5; transformed.y *= 1. - max(mown(w), step(max(sd.x, sd.y), .04)) * .93; float k = position.y / .17; vC = lawn(w) * mix(.86, 1.42, k) + vec3(.05, .045, 0.) * k;`)
       .replace('#include <project_vertex>', `vec4 mvPosition = instanceMatrix * vec4(transformed, 1.); mvPosition.xz += gust(w) * k * k * .045; mvPosition = modelViewMatrix * mvPosition; gl_Position = projectionMatrix * mvPosition;`)
     s.fragmentShader = 'varying vec3 vC;\n' + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = vC;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;') }
   const im = new T.InstancedMesh(geo, m, n), o = new T.Object3D(); for (let i = 0; i < n; i++) { const [x, z, s] = place(i); o.position.set(x, 0, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s * rr(.8, 1.25), s, s * rr(.8, 1.25)); o.updateMatrix(); im.setMatrixAt(i, o.matrix) } im.receiveShadow = true; im.frustumCulled = false; im.userData.blades = true; return im
 }
 function tuft() {
-  const p: number[] = [], add = (a: number, h: number, lean: number, w: number) => { const c = Math.cos(a), s = Math.sin(a), q = (x: number, y: number, z: number) => p.push(x * c - z * s, y, x * s + z * c), m = h * .55; q(-w, 0, .012); q(w, 0, .012); q(w * .7, m, .012 + lean * .35); q(-w, 0, .012); q(w * .7, m, .012 + lean * .35); q(-w * .7, m, .012 + lean * .35); q(-w * .7, m, .012 + lean * .35); q(w * .7, m, .012 + lean * .35); q(0, h, .012 + lean) }
-  add(.2, .17, .07, .016); add(2.4, .13, .09, .015); add(4.3, .15, .06, .016); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(p.length), 3)); return g
+  const p: number[] = [], n: number[] = [], add = (a: number, h: number, lean: number, w: number) => { const c = Math.cos(a), s = Math.sin(a), k = p.length / 3, m = h * .55; for (const [x, y, z] of [[-w, 0, .012], [w, 0, .012], [w * .7, m, .012 + lean * .35], [-w * .7, m, .012 + lean * .35], [0, h, .012 + lean]]) p.push(x * c - z * s, y, x * s + z * c); n.push(k, k + 1, k + 2, k, k + 2, k + 3, k + 3, k + 2, k + 4) }
+  add(.2, .17, .07, .016); add(2.4, .13, .09, .015); add(4.3, .15, .06, .016); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(p.length), 3)); g.setIndex(n); return g
 }
 
 /* ---------- things that sway: attribute loose says how much ---------- */

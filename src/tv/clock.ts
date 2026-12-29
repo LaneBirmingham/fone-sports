@@ -44,5 +44,5 @@ export class Clock {
     this.js = performance.now() - this.start; this.bell.port2.postMessage(0)
   }
   /** the frame before this one, all of it known by now */
-  frame(): Frame { const gpu = this.fresh; this.fresh = null; return { gap: this.gap, busy: this.all, gpu } }
+  frame(): Frame { const gpu = this.fresh; this.fresh = null; return { gap: this.gap, busy: this.all, gpu, rough: this.how === 'fence' } }
 }

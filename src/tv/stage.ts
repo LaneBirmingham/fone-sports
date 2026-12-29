@@ -6,13 +6,17 @@ import { Clock } from './clock'
 import { HOME, Level } from './level'
 import { Spring } from './motion'
 import { Show } from './show'
-import { blobs, joined, wind } from './yardfx'
+import { blobs, joined, paintLawn, wind } from './yardfx'
 
 // The colour grade lives inside the renderer's own tone mapping, so it needs no extra pass over the screen:
 // film curve, cool shadows, warm highlights, a little more colour.
 T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
   vec3 c = ACESFilmicToneMapping( color ); float l = dot( c, vec3( .2126, .7152, .0722 ) );
   c = mix( vec3( l ), c, 1.05 ); c = mix( c, sqrt( c ), .06 ); c += ( 1. - smoothstep( 0., .32, l ) ) * vec3( .006, .008, .03 ); c *= mix( vec3( 1. ), vec3( 1.045, 1.0, .93 ), smoothstep( .25, .9, l ) ); return saturate( c ); }`)
+
+// Soft edges of shadows: five looks at the map, turned another way at every pixel, are too dear for a TV, and grainy once its small picture is made large. Four fixed ones do.
+if (CAST) T.ShaderChunk.shadowmap_pars_fragment = T.ShaderChunk.shadowmap_pars_fragment.replace(/\/\/ Use IGN[\s\S]*?\* 0\.2;/, `vec2 a = radius * vec2( .62, .26 ), b = vec2( -a.y, a.x );
+				shadow = ( texture( shadowMap, vec3( shadowCoord.xy + a, shadowCoord.z ) ) + texture( shadowMap, vec3( shadowCoord.xy - a, shadowCoord.z ) ) + texture( shadowMap, vec3( shadowCoord.xy + b, shadowCoord.z ) ) + texture( shadowMap, vec3( shadowCoord.xy - b, shadowCoord.z ) ) ) * .25;`)
 
 const Zup = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2)
 /** How a phone is being held, as something to hold on screen. yaw is the way the player faces the big screen. */
@@ -59,13 +63,13 @@ export class Stage {
     { const s = new T.Shape(); for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, q = i % 2 ? .34 : i % 4 ? .78 : 1; i ? s.lineTo(Math.cos(a) * q, Math.sin(a) * q) : s.moveTo(q, 0) } this.flash = new T.Mesh(new T.ShapeGeometry(s), new T.MeshBasicMaterial({ color: '#fff6d8', transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); this.wave = new T.Mesh(new T.RingGeometry(.86, 1, 40), new T.MeshBasicMaterial({ color: '#fff1c4', transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); for (const m of [this.flash, this.wave]) { m.renderOrder = 8; m.visible = false; this.scene.add(m) } }
     this.smoke = new T.InstancedMesh(sph(1, 1), new T.MeshLambertMaterial({ transparent: true, opacity: .8, depthWrite: false }), 90); this.smoke.frustumCulled = false; this.smoke.count = 0; this.smoke.setColorAt(0, new T.Color()); this.scene.add(this.smoke)
     this.scene.matrixWorldAutoUpdate = false // done once a frame, not once a view
-    const dense = Math.min(devicePixelRatio, 1.5); this.clock = new Clock(r.getContext() as WebGL2RenderingContext); this.level = new Level(CAST, innerHeight * dense, LOW && !CAST ? HOME.slice(0, -1).map(s => ({ ...s, map: 1024, grass: 1 })) : undefined)
-    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = this.level.step.tall, r = this.r; r.setPixelRatio(k > 1 ? Math.min(dense, k / innerHeight) : dense * k); r.setSize(w, h); this.w = w; this.h = h; this.show.size(w, h); for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; this.resize = size; addEventListener('resize', size)
+    const dense = CAST ? devicePixelRatio : Math.min(devicePixelRatio, 1.5) /* a TV's page is often half its size, and the level says how much of it is used */; this.clock = new Clock(r.getContext() as WebGL2RenderingContext); this.level = new Level(CAST, innerHeight * dense, LOW && !CAST ? HOME.slice(0, -1).map(s => ({ ...s, map: 1024, grass: 1 })) : undefined)
+    const size = () => { const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, k = this.level.step.tall, r = this.r; r.setPixelRatio(k > 1 ? Math.min(dense, k / innerHeight) : dense * k); r.setSize(w, h); this.w = w; this.h = h; this.level.part = Math.min(1, h / innerHeight); this.show.size(w, h); for (const v of this.views) v.cam.aspect = w * v.rect[2] / (h * v.rect[3]) }; this.resize = size; addEventListener('resize', size)
     const use = this.yard.use; this.yard.use = (n, lanes) => { use(n, lanes); this.level.fresh(); this.fit(); this.cold = true }; this.dress()
   }
   private canvas(smooth: boolean) {
     const r = new T.WebGLRenderer({ antialias: smooth, powerPreference: 'high-performance' }), c = r.domElement; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.08; this.show.use(r.getContext() as WebGL2RenderingContext)
-    c.addEventListener('webglcontextlost', () => { if (c === this.r.domElement) this.fell('lost') }); c.addEventListener('webglcontextrestored', () => { if (c === this.r.domElement) this.again() }); return r
+    c.addEventListener('webglcontextlost', () => { if (c === this.r.domElement && this.flat !== 'lost' /* a picture may have been tried in between */) this.fell('lost') }); c.addEventListener('webglcontextrestored', () => { if (c === this.r.domElement) this.again() }); return r
   }
   private resize: () => void; private w = 1; private h = 1
   /** room for a card under the picture */
@@ -79,16 +83,27 @@ export class Stage {
   /** Builds every shader and has the graphics card draw one dot with each, so the first hit of a game doesn't wait for them. Done behind the fence or a menu, when something new is on. */
   private warm(cam: T.PerspectiveCamera) {
     this.cold = this.primed = false; const R = this.r, off: T.Object3D[] = [], none: T.InstancedMesh[] = []; this.scene.traverse(o => { const m = o as T.InstancedMesh; if (!o.visible) { off.push(o); o.visible = true } if (m.isInstancedMesh && !m.count) { none.push(m); m.count = 1 } })
-    R.setScissorTest(true); R.setScissor(0, 0, 1, 1); R.setViewport(0, 0, this.w, this.h); this.scene.updateMatrixWorld(); R.render(this.scene, cam); for (const o of off) o.visible = false; for (const m of none) m.count = 0; R.shadowMap.needsUpdate = true; for (const p of R.info.programs as any[]) if (!p.kept) { p.kept = true; p.usedTimes++ } // three throws a shader out with the last thing that used it, and the next game would build it again in the middle of play
+    R.setScissorTest(true); R.setScissor(0, 0, 1, 1); R.setViewport(0, 0, this.w, this.h); this.scene.updateMatrixWorld(); R.render(this.scene, cam); for (const o of off) o.visible = false; for (const m of none) m.count = 0; R.shadowMap.needsUpdate = true; this.keep()
   }
-  private at = 0; private built = false; private building = false; private primed = false
+  /** The same on a TV, where it takes seconds: a few materials at a time, each waited for, so the page never stops for long and whatever is shown meanwhile keeps moving. True when all of them are done. */
+  private some(cam: T.PerspectiveCamera): boolean {
+    const R = this.r, gl = R.getContext(), t0 = performance.now(), all: T.Mesh[] = [], put: (() => void)[] = [], px = new Uint8Array(4), L = 1 << 30, see = cam.layers.mask; this.scene.traverse(o => { const m = o as any; if (!o.visible) { put.push(() => { o.visible = false }); o.visible = true } if (m.isLight) { const k = o.layers.mask; put.push(() => { o.layers.mask = k }); o.layers.mask |= L } if (m.isMesh || m.isPoints || m.isLine) all.push(m) })
+    this.scene.updateMatrixWorld(); cam.layers.mask = L; R.setScissorTest(true); R.setScissor(0, 0, 1, 1); R.setViewport(0, 0, this.w, this.h); const left = all.filter(m => !this.done.has(m)); let n = 0
+    try { while (n < left.length && performance.now() - t0 < 50) { const mat = left[n].material, now: T.Mesh[] = []; while (n < left.length && now.length < 12 && left[n].material === mat) now.push(left[n++]); const was = now.map(m => [m.layers.mask, m.frustumCulled, (m as any).count] as const); for (const m of now) { m.layers.mask = L; m.frustumCulled = false; if ((m as any).isInstancedMesh && !(m as any).count) (m as any).count = 1 }
+      R.shadowMap.needsUpdate = true; R.render(this.scene, cam); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); now.forEach((m, i) => { m.layers.mask = was[i][0]; m.frustumCulled = was[i][1]; if ((m as any).isInstancedMesh) (m as any).count = was[i][2]; this.done.add(m) }) } } finally { for (const f of put) f(); cam.layers.mask = see; R.shadowMap.needsUpdate = true }
+    const ms = performance.now() - t0; this.took.warm += ms; this.took.stop = Math.max(this.took.stop, ms); if (n < left.length) return false; this.keep(); this.cold = this.primed = false; return true
+  }
+  private done = new WeakSet<T.Object3D>(); /** ms: what getting ready took so far: building shaders, drawing with each once, and the longest the page stood still for that */ took = { build: 0, warm: 0, stop: 0 }
+  /** three throws a shader out with the last thing that used it, and the next game would build it again in the middle of play */
+  private keep() { for (const p of this.r.info.programs as any[]) if (!p.kept) { p.kept = true; p.usedTimes++ } }
+  private at = 0; private lawn = false; private built = false; private building = false; private primed = false
   /** told once there is something to see */ first: (() => void) | null = null
   /** everything in the yard can be drawn without a wait. Until then a TV keeps the fence shut. */
   get ready() { return !CAST || !!this.flat || this.built && !this.cold }
   /** On a TV the shaders take seconds. They're built side by side while the page still shows something else and stays awake: at the start, and behind the fence when a game brings new ones. */
   private async build() {
     if (this.building) return; this.building = true; const wait = (ms: number) => new Promise(f => setTimeout(f, ms)); if (!this.shown) { if (CAST) await wait(80) /* for the page to be seen first */; this.show.settle() }
-    try { this.scene.updateMatrixWorld(); await Promise.race([this.r.compileAsync(this.scene, this.views[0].cam), wait(15000)]) } catch (e) { console.warn(e) } this.built = this.primed = true
+    const t0 = performance.now(); try { this.scene.updateMatrixWorld(); await Promise.race([this.r.compileAsync(this.scene, this.views[0].cam), wait(15000)]) } catch (e) { console.warn(e) } this.took.build += performance.now() - t0; this.built = this.primed = true
   }
   /** the same for whatever has turned up in the yard since */
   private fit() {
@@ -169,7 +184,7 @@ export class Stage {
   /** Draws, and notices when nothing comes of it: an error, a lost context, or one colour all over, as when no shader works. While it's flat it looks again every two seconds, since a context can come back. */
   draw(dt: number) {
     if (CAST && this.cold && !this.primed && this.shown && !this.flat && this.built) this.built = this.building = false; if (!this.built) { void this.build(); return }
-    const gl = this.r.getContext(), n = ++this.drawn; try { this.render(dt); if ((n === 20 || n === 200) && !gl.isContextLost() && this.show.again()) this.changed?.('shown another way'); if (gl.isContextLost()) { if (this.flat !== 'lost') this.fell('lost') } else if (this.flat ? n % (this.hope ? 20 : 120) === 0 : n === 20 || n === 200 || n === this.look) { if (!this.blank(gl)) { this.flat = ''; this.hope = false } else if (this.flat) this.hope = false; else this.fell('blank') } } catch (e) { this.clock.stop(); if (this.flat !== 'error') { console.error(e); this.fell('error') } else if (n % 20 === 0) this.hope = false }
+    const gl = this.r.getContext(), n = ++this.drawn; try { if (!this.lawn) { paintLawn(this.r); this.lawn = true } if (CAST && this.cold && !this.flat && !gl.isContextLost()) { this.shown++; if (!this.some(this.views[0].cam)) { this.drawn--; return } } this.render(dt); if ((n === 20 || n === 200) && !gl.isContextLost() && this.show.again()) this.changed?.('shown another way'); if (gl.isContextLost()) { if (this.flat !== 'lost') this.fell('lost') } else if (this.flat ? n % (this.hope ? 20 : 120) === 0 : n === 20 || n === 200 || n === this.look) { if (!this.blank(gl)) { this.flat = ''; this.hope = false } else if (this.flat) this.hope = false; else this.fell('blank') } } catch (e) { this.clock.stop(); if (this.flat !== 'error') { console.error(e); this.fell('error') } else if (n % 20 === 0) this.hope = false }
     if (this.first && (this.flat || this.show.up)) { this.first(); this.first = null }
     if (this.flat === 'lost' && this.hope && performance.now() - this.fellAt > 3000) this.anew()
   }
@@ -177,7 +192,7 @@ export class Stage {
   /** No picture any more. It's tried again with less asked of the graphics: whatever went wrong may have been too much for them. */
   private fell(why: 'lost' | 'blank' | 'error') { this.flat = why; this.hope = true; this.fellAt = performance.now(); this.level.fail(why !== 'lost'); if (why !== 'lost') this.dress(); this.changed?.(why === 'lost' ? 'the graphics gave up' : why === 'blank' ? 'nothing was drawn' : 'an error while drawing') }
   /** the browser gave the context back, or a new one: everything is sent to the graphics again as it's drawn */
-  private again() { this.show.renew(); this.clock.renew(this.r.getContext() as WebGL2RenderingContext); this.dress(); this.cold = true; this.look = this.drawn + 20; this.flat = ''; this.hope = false; this.changed?.('the picture is back') }
+  private again() { this.show.renew(); this.clock.renew(this.r.getContext() as WebGL2RenderingContext); this.dress(); this.lawn = false; this.done = new WeakSet(); this.cold = true; this.look = this.drawn + 20; this.flat = ''; this.hope = false; this.changed?.('the picture is back') }
   /** The browser didn't give it back within a few seconds, so a canvas of its own is tried, without smoothing, which takes the least memory. The game goes on where it was. */
   private anew() {
     this.fellAt = performance.now(); if (this.news++ > 1) { this.hope = false; return }
