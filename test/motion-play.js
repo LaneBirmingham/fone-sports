@@ -1,0 +1,65 @@
+// Plays the games for test/motion.mjs, by a script and always the same way.
+(() => {
+  const M = window.motion, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k) }
+  for (const p of [...fs.bodies.values(), ...fs.locals]) { const set = p.set; p.set = o => { p.both = !!o.two; p.act = p.act; set.call(p, o) } }
+  /** how a phone is held for the held thing to point along [0, cos, sin] in the yard, turned about the up axis */
+  const S = Math.SQRT1_2, mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]], pitch = (th, yaw = 0) => mul([S, 0, 0, S], mul([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], [Math.sin(th / 2), 0, 0, Math.cos(th / 2)]))
+  let plan = [], at = { T: -1e9, id: '' }, key = '', n = 1000, k = 0, tape = null
+  const later = (t, f) => plan.push({ t, f }), once = (s, f) => { if (key !== s) { key = s; f() } }, due = t => { plan.sort((a, b) => a.t - b.t); while (plan.length && plan[0].t <= t) plan.shift().f(t) }
+  /** a swing that peaks at T: heard a little late and sure of itself later still, as over a real link */
+  const swing = (v, id, T, power, rise = .15, twist = 0, lag = 25, sure = 105) => { const m = ++n; at = { T, id }; later(T + lag, t => v.swing(id, T, m, t)); later(T + sure, () => v.confirm(id, m, T, power, rise, twist)) }
+  M.tape = lines => { const d = [], sw = []; let first = null; for (const l of lines) { let o; try { o = JSON.parse(l) } catch { continue } if (o.d) for (const r of o.d) d.push([r[0] + o.off, r.slice(5, 9)]); if (o.sw && o.game === 'cricket') sw.push(o.sw.T); if (o.hello?.ready) first ??= o.tv } d.sort((a, b) => a[0] - b[0]); tape = { d, sw, first } }
+  const taped = T => { const d = tape.d; let a = 0, b = d.length - 1; while (a < b) { const m = a + b >> 1; d[m][0] < T ? a = m + 1 : b = m } return d[a][1] }
+  const E = [0, -35, 90, 10, -110, 30, -150, 60, 0, 230, -60, 120], P = [.55, .9, .4, 1, .7, .5, .8, 1, .3, .6], UP = [.1, .7, .2, 1, .15, .5, .9, .1]
+  const PLAY = {
+    cricket(v, t) { const C = v.C; if (v.rep) { v.skip(); return }
+      if (C.phase === 'runup') once('r' + C.tr, () => { C.picks.set(C.bowler, ['quick', 'spin', 'quick', 'slow'][k % 4]); if (C.bowler) swing(v, C.bowler, C.tr + [0, 60, -50, 110][k % 4], .6) }); else if (C.phase === 'flight') once('f' + C.tc, () => { const i = k++; if (i % 11 === 7) return; swing(v, C.batter.id, C.tc + E[i % 12], P[i % 10], UP[i % 8]) })
+      const c = C.chance; if (c?.f.owner) once('c' + c.t, () => later(c.t + [10, 400][k % 2], t => v.press(c.f.owner, t))) },
+    bowling(v, t) { for (const l of v.lanes) { const B = l.B; if (B.phase !== 'aim') continue; const s = 'a' + B.at + B.who.rolls.length + B.frame + l.v; l.key ??= ''; if (l.key !== s) { l.key = s; const i = k++, id = B.who.id; for (let j = 0; j < 12; j++) later(t + 300 + j * 33, () => v.aim(id, (i % 2 ? 1 : -1) * .035, M.now())); later(t + 1500, u => { const m = ++n; v.swing(id, u - 20, m, u); later(u + 80, () => v.confirm(id, m, u, [.6, .9, .3][i % 3], 0, [0, -80, 60][i % 3])) }) } } },
+    tennis(v, t) { const G = v.G, s = G.server; if (G.phase === 'serve' && s.owner && !G.tossAt && t > s.m1 + 400) once('s' + G.score[1] + G.score[-1] + G.games[1] + Math.floor(t / 2500), () => { v.press(s.owner, t, t); swing(v, s.owner, t + 520, .6) }); if (G.phase === 'rally') for (const c of G.contacts) if (c.b.owner && (c.key ??= 1) === 1) { c.key = 2; const i = k++; if (i % 9 !== 8) swing(v, c.b.owner, c.t + E[i % 8] * .6, P[i % 10], UP[i % 8] > .8 ? .9 : .1) } },
+    golf(v, t) { for (const r of v.rounds) { const G = r.G; if (G.phase !== 'aim') continue; const s = G.n + '-' + G.who.strokes + G.who.id; if (r.key !== s) { r.key = s; r.go = t + 900; const p = clamp(G.need.p * [1, 1.1, .92][k++ % 3], .05, 1), id = G.who.id; r.p = p; later(r.go + 800 + 150, u => { const m = ++n; v.swing(id, u + 20, m, u); later(u + 95, () => v.confirm(id, m, u, p, 0, 0)) }) }
+      const u = t - r.go, far = r.p * (G.who.club === 'putter' ? 56 : 112), b = u < 0 ? 0 : u < 800 ? far * (1 - Math.cos(u / 800 * Math.PI)) / 2 : far * Math.max(0, 1 - ((u - 800) / 240) ** 1.7), f = fs.phones.get(G.who.id); f.feel = { back: b, far: u > 800 ? far : b, speed: u > 0 ? 100 : 4, held: true } } },
+    crokinole(v, t) { const G = v.crok; if (G.phase === 'aim' && G.who.id) once(G.round + '-' + G.at + '-' + G.who.left, () => { const id = G.who.id, i = k++; for (let j = 0; j < 10; j++) later(t + 200 + j * 33, () => (i % 2 ? v.slide : v.aim).call(v, id, .02, M.now())); later(t + 1300, u => v.flick(id, G.need.p * [1, .8, 1.2][i % 3], 0, u)) }) },
+  }
+  M.play = (v, t) => { due(t); PLAY[fs.game]?.(v, t) }
+  /** the bat comes down through straight at the moment that counts, and wanders a little the rest of the time */
+  M.hold = (id, t) => { const v = fs.view, u = id === at.id ? t - at.T : 1e9, w = Math.sin(t / 700) * .12, bats = fs.game === 'cricket' && v?.C?.batter.id === id
+    if (fs.game === 'cricket' && tape && bats) { const i = tape.sw.length ? tape.sw[k % tape.sw.length] : 0, T = v.C.phase === 'flight' || v.C.phase === 'play' ? Math.abs(u) < 5000 ? u : t - v.C.tc : t - (v.C.tr + 1400); return taped(i + clamp(T, -4000, 1500)) }
+    if (fs.mode === 'lobby') return id === [...fs.phones.keys()][0] ? pitch(.5 + Math.sin(t / 260) * .7, Math.sin(t / 410) * .5) : pitch(1.2 + Math.sin(t / 900) * .3)
+    return bats || fs.game === 'tennis' ? u > -900 && u < 700 ? pitch(Math.PI - 1.9 * ease((u + 700) / 350) + 1.9 * ease((u + 160) / 160) + 1.7 * ease(u / 130) - 1.7 * ease((u - 350) / 350) + w) : pitch(Math.PI + w) : null }
+  /** starts a game from the beginning */
+  const begin = async (g, key, seed = 7) => { plan = []; k = 0; M.seed(seed); if (seed === 7) M.rows = []; at = { T: -1e9, id: '' }; if (g === 'lobby') { fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); return } fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); fs.key(key); for (let i = 0; i < 60; i++) { M.step(33.3); if (i % 4 === 0) await new Promise(f => setTimeout(f, i < 40 ? 4 : 1)) } for (let i = 0; i < 200 && !fs.how; i++) { await new Promise(f => setTimeout(f, 20)); M.step(33.3) } fs.key('s'); for (let i = 0; i < 80 && fs.mode !== 'play'; i++) { M.step(16.7); await new Promise(f => setTimeout(f, 5)) } M.seed(seed) }
+  M.begin = begin
+  const LONG = { lobby: 8, cricket: 150, bowling: 75, tennis: 80, golf: 90, crokinole: 70 }
+  M.run = async (g, key, hz) => {
+    await begin(g, key); M.on = true; const end = M.now() + LONG[g] * 1000; let i = 0, seed = 7
+    while (M.now() < end) { if (g !== 'lobby' && fs.mode !== 'play') { M.on = false; await begin(g, key, ++seed); M.on = true } M.step(1000 / hz); if (++i % 60 === 0) await new Promise(f => setTimeout(f, 0)) } M.on = false; return M.sum()
+  }
+  const top = (a, f, n = 1) => [...a].sort((x, y) => f(y) - f(x)).slice(0, n)
+  M.sum = () => {
+    const by = {}, worst = [], sum = { pictures: M.rows.length }, F = OF; for (const r of M.rows) (by[r.act] ??= []).push(r)
+    const LIM = { slide: .4, flip: 60, stretch: .02, deepArm: .05, deepHeld: .06, off: .05, under: .05, hip: 2.2, chest: 2.6, head: 3, hand0: 9, hand1: 9, elbow0: 7, elbow1: 7, knee0: 6, knee1: 6, foot0: 8, foot1: 8, tip: 22 }
+    for (const [k, f] of Object.entries(F)) { const n = M.rows.filter(r => f(r) > LIM[k]), t = top(M.rows, f)[0]; sum[k] = [+f(t).toFixed(2), n.length]; const acts = Object.entries(by).map(([a, rs]) => { const b = rs.filter(r => f(r) > LIM[k]), w = top(rs, f)[0]; return [a, b.length, rs.length, f(w), w] }).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 7); if (acts.length) worst.push(k.padEnd(9) + acts.map(([a, n, m, x, w]) => `${a || '-'} ${n}/${m} max ${x.toFixed(2)} @${w.who} ${Math.round(w.t)}`).join(' | ')) }
+    return { sum, worst }
+  }
+const OF = { slide: r => r.slide, flip: r => r.flip, stretch: r => r.stretch, deepArm: r => r.deep.arm, deepHeld: r => r.deep.held, off: r => r.off, under: r => r.under }; for (const p of ['hip', 'chest', 'head', 'hand0', 'hand1', 'elbow0', 'elbow1', 'knee0', 'knee1', 'foot0', 'foot1', 'tip']) OF[p] = r => r.a[p] ?? 0
+  M.dump = (part, act, nth) => { const f = OF[part], a = M.rows.filter(r => (r.act || '-').startsWith(act)).sort((a, b) => f(b) - f(a)), far = []; for (const r of a) if (!far.some(q => q.who === r.who && Math.abs(q.t - r.t) < 700)) { far.push(r); if (far.length > nth) break } const w = far[nth]; return !w ? [] : M.rows.filter(r => r.who === w.who && Math.abs(r.t - w.t) < 180).map(r => `${r === w ? '>' : ' '}${r.who} ${Math.round(r.t)} ${r.act.padEnd(9)} moved ${r.moved.toFixed(1)} at ${r.at[0].toFixed(2)},${r.at[2].toFixed(2)} yaw ${r.yaw.toFixed(2)} ` + ['hip', 'chest', 'hand0', 'hand1', 'foot0', 'foot1'].map(k => `${k} ${r.L[k].map(n => n.toFixed(2))}`).join(' ') + ` ${part} ${f(r).toFixed(2)} slide ${r.slide.toFixed(1)}`) }
+  /** what to film: whose, and when it starts */
+  const is = (p, a) => p?.act?.startsWith(a), who = id => fs.bodies.get(id)
+  const SHOTS = {
+    cricket: { bowl: v => v.C.phase === 'runup' && M.now() > v.C.tr - 480 && M.bowler(v), runup: v => v.C.phase === 'runup' && M.now() > v.C.tr - 1500 && M.bowler(v), walk: v => v.C.phase === 'break' && v.C.batter.faced > 0 && M.bowler(v), bat: v => v.C.phase === 'flight' && M.now() > v.C.tc - 350 && who(v.C.batter.id), ready: v => v.C.phase === 'flight' && M.now() > v.C.tc - 1000 && who(v.C.batter.id), after: v => v.C.phase === 'play' && M.now() > v.C.hitAt + 100 && who(v.C.batter.id), run: v => v.C.phase === 'play' && v.C.runs > 0 && M.now() > v.C.hitAt + 380 && who(v.C.batter.id), back: v => v.C.phase === 'break' && who(v.C.batter.id),
+      field: v => { const f = v.C.fielders.find(f => f.job === 'chase' && v.C.phase === 'play' && M.now() > f.by - 700); return f && M.body(v, f) }, throw: v => { const f = v.C.phase === 'play' && v.C.fielders.find(f => f.job === 'throw'); return f && M.body(v, f) }, catch: v => { const f = v.C.phase === 'play' && v.C.fielders.find(f => f.job === 'catch' && M.now() > f.by - 600); return f && M.body(v, f) }, chase: v => { const f = v.C.phase === 'play' && v.C.fielders.find(f => f.job === 'chase' && M.now() > f.from - 100); return f && M.body(v, f) }, out: v => v.C.phase === 'dead' && v.outT > 0 && who(v.C.batter.id), yay: v => v.C.phase === 'dead' && v.outT > 0 && M.body(v, v.C.fielders[2]), big: v => v.bigT > 0 && who(v.C.batter.id), mid: v => v.C.phase === 'dead' && M.bowler(v) },
+    bowling: { walk: v => v.B.phase === 'walk' && who(v.B.who.id), throw: v => v.B.phase === 'throw' && who(v.B.who.id), after: v => v.B.phase === 'roll' && who(v.B.who.id), show: v => v.B.phase === 'show' && who(v.B.who.id), aim: v => v.B.phase === 'aim' && who(v.B.who.id) },
+    tennis: { serve: v => v.G.tossAt && v.G.phase === 'serve' && v.bodies.get(v.G.server), hit: v => { const b = [...v.bodies].find(([b, p]) => is(p, 'hit') && b.owner); return b?.[1] }, back: v => { const c = v.G.contacts?.find(c => c.b.owner && c.t - M.now() < 700); return c && v.bodies.get(c.b) }, point: v => v.G.phase === 'point' && [...v.bodies.values()][0] },
+    golf: { swing: v => v.rounds[0].G.phase === 'aim' && v.rounds[0].back > .02 && who(v.rounds[0].G.who.id), hit: v => v.rounds[0].G.phase === 'roll' && who(v.rounds[0].G.who.id), show: v => v.rounds[0].G.phase === 'show' && who(v.rounds[0].G.who.id) },
+    crokinole: { flick: v => v.crok.phase === 'aim' && v.crok.who.id && who(v.crok.who.id), show: v => v.crok.phase === 'show' && who([...fs.bodies.keys()][0]) }, lobby: { stand: () => [...fs.bodies.values()][0], two: () => [...fs.bodies.values()][1] },
+  }
+  M.body = (v, f) => v.bodyOf(f.name); M.bowler = v => v.bodyOf(v.C.fielders[0].name)
+  M.film = async (g, key, what, n, every, hz, nth, side) => {
+    await begin(g, key); const go = SHOTS[g][what], cols = 8, res = {}; let i = 0, hit = 0, was = false, body = null; const shots = { players: { crop: g === 'cricket' ? .5 : .75 }, close: { close: side } }, strips = {}
+    let seed = 7; for (; i < 9000 && !body; i++) { if (g !== 'lobby' && fs.mode !== 'play') await begin(g, key, ++seed); M.step(1000 / hz); if (i % 60 === 0) await new Promise(f => setTimeout(f, 0)); const b = g === 'lobby' || fs.view ? go(fs.view) : null; if (b && !was && hit++ === nth) body = b; was = !!b }
+    if (!body) throw new Error('never saw ' + what); const pics = Object.keys(shots); const W = 200, H = 250, sheets = {}; for (const k of pics) { sheets[k] = document.createElement('canvas') } // two reels, filled from the same pictures
+    const canv = pics.map(k => { M.reel(cols, Math.ceil(n / cols), W, H); return M.keep() }), t0 = M.now(); for (let j = 0; j < n; j++) { pics.forEach((k, q) => { M.keep(canv[q]); M.snap(body, { ...shots[k], label: `${Math.round(M.now() - t0)} ${body.act}` }); canv[q] = M.keep() }); for (let e = 0; e < every; e++) M.step(1000 / hz) }
+    pics.forEach((k, q) => { M.keep(canv[q]); res[k] = M.print() }); return res
+  }
+})()

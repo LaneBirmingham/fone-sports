@@ -40,7 +40,7 @@ export class Stage {
   /** how the picture gets to the screen */ show: Show
   private r: T.WebGLRenderer; private sun: T.DirectionalLight; clock: Clock
   /** how good a picture it draws, and how often */ level: Level; /** a change of level wouldn't be noticed now */ calm = true; /** keep the level where it is */ hold = false; /** told of every change of level */ changed: ((why: string) => void) | null = null
-  private ribbon = new Ribbon('#fff3cf', 26, 260); private arc = new Ribbon('#fff6df', 14, 130); private flash: T.Mesh; private flashT = 0; private wave: T.Mesh; private puffs: Bit[] = []; private smoke: T.InstancedMesh; private lastBall: P3 | null = null; private bs = { squash: 0, vx: 0, vy: 0, vz: 0 }; private balls: Record<'tennis' | 'tape', T.Group>; private rings: T.Mesh[] = []; private bits: Bit[] = []; private cloud: T.InstancedMesh; private o = new T.Object3D(); private spin = 0
+  private ribbon = new Ribbon('#fff3cf', 26, 260); private arc = new Ribbon('#fff6df', 24, 130); private flash: T.Mesh; private flashT = 0; private wave: T.Mesh; private puffs: Bit[] = []; private smoke: T.InstancedMesh; private lastBall: P3 | null = null; private bs = { squash: 0, vx: 0, vy: 0, vz: 0 }; private balls: Record<'tennis' | 'tape', T.Group>; private rings: T.Mesh[] = []; private bits: Bit[] = []; private cloud: T.InstancedMesh; private o = new T.Object3D(); private spin = 0; private rolls = true
   constructor(private el: HTMLElement) {
     this.show = new Show(el); const r = this.r = this.canvas(true)
     const sun = new T.DirectionalLight('#ffc27e', 4.6), c = sun.shadow.camera; sun.position.set(-15.5, 11, 12); sun.target.position.set(0, 0, -2.5); sun.castShadow = true; c.left = -19; c.right = 19; c.top = 15; c.bottom = -13; c.near = 1; c.far = 60; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 3
@@ -115,7 +115,7 @@ export class Stage {
 
   ball(p: P3 | null, kind: BallKind = 'tennis', trail = true) {
     for (const k of ['tennis', 'tape'] as const) { this.balls[k].visible = !!p && k === kind; if (p) this.balls[k].position.set(...p) }
-    const L = this.lastBall; this.lastBall = p ? [...p] : null; if (p && L) { const b = this.bs, k = 16.7 / this.dt, v = (p[1] - L[1]) * k; if (b.vy < -.02 && v > .005 && p[1] < .55) b.squash = Math.min(.55, -b.vy * 7); b.vx = (p[0] - L[0]) * k; b.vy = v; b.vz = (p[2] - L[2]) * k } /* metres in a 60th of a second */ if (p && trail) this.ribbon.push(p, p); else this.ribbon.fade()
+    const L = this.lastBall; this.lastBall = p ? [...p] : null; if (p && L) { const b = this.bs, k = 16.7 / this.dt, v = (p[1] - L[1]) * k; if (b.vy < -.02 && v > .005 && p[1] < .55) b.squash = Math.min(.55, -b.vy * 7); b.vx = (p[0] - L[0]) * k; b.vy = v; b.vz = (p[2] - L[2]) * k } /* metres in a 60th of a second */ this.rolls = trail; if (p && trail) this.ribbon.push(p, p); else this.ribbon.fade()
     if (p) blobs.add(p[0], p[2], clamp(.15 + p[1] * .05, .15, .5), undefined, clamp(.95 - p[1] * .13, .22, .95), .035)
   }
   /** a disc that fills up as the moment comes and turns green while it's on. k runs 0 to 1 */
@@ -147,7 +147,7 @@ export class Stage {
   /** the ball, its streaks, and everything in the air */
   private move(dt: number) {
     const s = dt / 1000
-    this.spin += s * 14; for (const b of Object.values(this.balls)) b.rotation.set(this.spin, this.spin * .3, 0)
+    if (this.rolls) this.spin += s * 14 /* not in somebody's hand */; for (const b of Object.values(this.balls)) b.rotation.set(this.spin, this.spin * .3, 0)
     { // the ball leans into its flight and flattens for a moment when it lands
       const b = this.bs, sp = Math.hypot(b.vx, b.vy, b.vz) * 60 / this.pace, st = 1 + clamp((sp - 6) * .018, 0, .3); b.squash *= Math.exp(-dt / 45); for (const g of Object.values(this.balls)) { const m = g.children[0].parent as T.Group; if (!m.visible) continue; const q = b.squash, d = V(b.vx, b.vy, b.vz); if (sp > 1) { const Q = new T.Quaternion().setFromUnitVectors(UP, d.normalize()); m.matrixAutoUpdate = false; m.matrix.compose(m.position, Q, V(1 / Math.sqrt(st) + q * .4, st - q * .62, 1 / Math.sqrt(st) + q * .4)).multiply(new T.Matrix4().makeRotationFromQuaternion(Q.clone().invert().multiply(m.quaternion))) } else m.matrixAutoUpdate = true }
       this.ribbon.age(dt); this.arc.age(dt)

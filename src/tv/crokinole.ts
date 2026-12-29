@@ -94,7 +94,7 @@ export class CrokinoleView implements Sport {
       b.hold('none'); b.show(true); b.set({ x: pos[0], z: pos[2], yaw: a + Math.PI, pose, dt, blend: lost || reach ? 75 : 105, act: star || win ? 'yay' : lost ? 'sad' : reach ? 'reach' : 'sit', face, look: star || win ? null : watch, free: true, table: TABLE, hit: reach ? { p: hit, at: -1, w: 1 } : null })
     }
     // ---- a couple of locals hanging about, and the dog under everyone's feet
-    const used = G.players.some(q => q.bot), happy = party; for (let n = used ? 1 : 0, i = 0; n < 4; n++, i++) { const l = x.local(n), on = i < 2; l.show(on); if (!on) continue; const a = party ? this.last!.p.seat * Q + (i ? .42 : -.5) : seat + (i ? 2.62 : -2.72), q = round(a, party ? 3.1 + i * .4 : 6.6 + i * .7); l.hold('none'); l.set({ x: q[0], z: q[2], yaw: a + Math.PI, pose: happy ? jump(POSE.cheer, t + i * 170) : bob(i ? POSE.rest : POSE.hips, t + i * 600), dt, act: happy ? 'yay' : 'idle', snap: happy, face: happy ? 'grin' : live ? 'ooh' : 'calm', look: watch }) }
+    const used = G.players.some(q => q.bot), happy = party; for (let n = used ? 1 : 0, i = 0; n < 4; n++, i++) { const l = x.local(n), on = i < 2; l.show(on); if (!on) continue; const a = party ? this.last!.p.seat * Q + (i ? .42 : -.5) : seat + (i ? 2.62 : -2.72), q = round(a, party ? 3.1 + i * .4 : 6.6 + i * .7); l.hold('none'); l.set({ x: q[0], z: q[2], yaw: a + Math.PI, pose: happy ? jump(POSE.cheer, t + i * 170) : bob(i ? POSE.rest : POSE.hips, t + i * 600), dt, act: happy ? 'yay' : 'idle', stroll: 4.5, face: happy ? 'grin' : live ? 'ooh' : 'calm', look: watch }) }
     this.dog.set(-2.15, CZ - 1.05, 1.9, 0, t, !happy && t - this.doneT > 5000)
     if (G.phase === 'count') this.count(t); this.camera(t, dt, party); S.ball(null); S.ring(null)
   }
