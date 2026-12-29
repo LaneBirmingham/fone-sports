@@ -123,6 +123,8 @@ const alone = (p?: Phone) => !playing().some(q => q !== p && q.on && !asleep(q))
 
 /** the slower copy of something a phone sent both ways: that one, or one from before it */
 const again = (n: number, last: number) => n <= last && last - n < 1000
+/** what a phone sent, if it's a number: anybody can join, and one odd message mustn't stop the game */
+const num = (v: any, or = 0) => Number.isFinite(v) ? v as number : or
 function msg(id: string, m: Msg) {
   const p = phone(id); if (!p) return; const t = now(); if (m.k !== 'hid' && m.k !== 'hello') p.heard = t; if (m.k !== 'm' && m.k !== 'hid' && m.k !== 'hello') { p.touched = t; idle.stir(id, t) }
   switch (m.k) {
@@ -133,15 +135,15 @@ function msg(id: string, m: Msg) {
     case 'shuffle': { const w = mine(id)[0]; if (w && mode !== 'play') { w.name = pick(); names(); you(p); p.sent = '' } return }
     case 'pick': choose(p, m.c); return
     case 'fit': if (ok(m.f) && mine(id)[0]) { dress(mine(id)[0], m.f); sfx.tick() } return
-    case 'aim': if (mode === 'play') m.r ? view!.slide?.(who(id) ?? '', m.d) : view!.aim?.(who(id) ?? '', m.d, t); return
+    case 'aim': if (mode === 'play') m.r ? view!.slide?.(who(id) ?? '', num(m.d)) : view!.aim?.(who(id) ?? '', num(m.d), t); return
     case 'flick': { if (again(m.n, p.flickN)) return; p.flickN = m.n; const w = who(id); if (mode === 'play' && w) view!.flick?.(w, m.p, m.u, t); return }
     case 'grip': if (again(m.n, p.gripN)) return; p.gripN = m.n; if (p.q && mode !== 'play') p.yaw = yawOf(p.q); if (mode === 'play') { const w = who(id); if (w) view!.press?.(w, m.T, t) } return
     case 'sw': {
-      if (again(m.n, p.n)) return; p.n = m.n; p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
+      if (again(m.n, p.n)) return; p.n = m.n; m.T = Math.min(num(m.T, t), t + 500); p.delays.push(t - m.T); if (p.delays.length > 40) p.delays.shift() // the same swing can come by both routes
       const w = who(id); check?.swing(id, m.T + LEAD, t - m.T); if (mode === 'play' && w) view!.swing(w, m.T + LEAD, m.n, t); if (mode !== 'play') sfx.whoosh(.4); rec({ sw: m, id, at: Math.round(t), mode, game }); return
     }
     case 'small': { const w = who(id); if (mode === 'play' && w) view!.small?.(w, m.T); return }
-    case 'pk': { if (again(m.n, p.peakN)) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? m.golf : power(m.peak, m.ref), m.rise ?? 0, m.twist ?? 0); rec({ pk: m, id, at: Math.round(t) }); return }
+    case 'pk': { if (again(m.n, p.peakN) || !again(m.n, p.n) /* ahead of its own swing: the copy by the slower route comes after it */) return; p.peakN = m.n; p.peak = m.peak; const w = who(id); if (mode === 'play' && w) view!.confirm(w, m.n, m.T, m.golf !== undefined ? num(m.golf) : num(power(m.peak, m.ref), .5), num(m.rise), num(m.twist)); rec({ pk: m, id, at: Math.round(t) }); return }
   }
 }
 /** tennis is one player a phone, and four always play two against two */

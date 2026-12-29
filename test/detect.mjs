@@ -13,12 +13,12 @@ const real = JSON.parse(fs.readFileSync(new URL('./swings.json', import.meta.url
 
 let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, g = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.283 * rnd()), unit = v => { const m = Math.hypot(...v); return v.map(x => x / m) }
 const mj = x => x <= 0 || x >= 1 ? 0 : 16 * x * x * (1 - x) * (1 - x), R = {}
-for (const [nm, A, back] of [['gentle', 700, .5], ['normal', 1250, .35], ['hard', 1700, .3]]) { R[nm] = { n: 0, miss: 0, wrong: 0 }
+for (const [nm, A, back] of [['gentle', 700, .5], ['normal', 1250, .35], ['hard', 1700, .3], ['hard, from far back', 1700, .5]]) { R[nm] = { n: 0, miss: 0, wrong: 0 }
   for (let u = 0; u < 60; u++) { const ax = unit([g(), g(), g()]), d = new Detector(); let t0 = 0
     for (let i = 0; i < 20; i++) { const a = unit(ax.map(v => v + g() * .35)), pk = A * (1 + g() * .08), at = t0 + 1100, f = []; for (let t = t0; t < t0 + 2200; t += 16.7) { const w = mj((t - at + 170) / 340) * pk - mj((t - at + 700) / 480) * pk * back; const e = d.push(t, a.map(v => v * w + g() * 6), 3 + Math.abs(w) / 13); if (e?.type === 'swing') f.push(e.t - at) } t0 += 2200
       if (!i) continue; // the practice swing, which nothing in a game depends on
       R[nm].n++; const ok = f.filter(x => Math.abs(x) < 180); if (!ok.length) R[nm].miss++; if (f.length > 1 || f.length > ok.length) R[nm].wrong++ } } }
-console.log(R); for (const k in R) assert((R[k].miss + R[k].wrong) / R[k].n < .02, k)
+console.log(R); for (const k in R) assert((R[k].miss + R[k].wrong) / R[k].n < (/far/.test(k) ? .05 : .02), k)
 for (const [k, f] of Object.entries({ walking: x => [60 + 50 * Math.sin(x * 9), 2.5], wristroll: x => [260 * Math.sin(x * 3), 4], lift: x => [x % 1 < .12 ? 300 : 20, x % 1 < .12 ? 9 : 1] })) { const d = new Detector(); let n = 0; for (let t = 0; t < 6e5; t += 16.7) { const [w, a] = f(t / 1000); if (d.push(t, [w, g() * 8, g() * 8], a)?.type === 'swing') n++ } console.log(k, 'false swings in 10 min', n); assert.equal(n, 0) }
 { const p = new Path(), up = new Path(), tw = new Path(); for (let t = 0; t <= 300; t += 16) { const a = t / 300 * 2, h = a / 2; p.push(t, [0, 0, Math.sin(h), Math.cos(h)]); up.push(t, [Math.sin(h - .5), 0, 0, Math.cos(h - .5)]); tw.push(t, [0, Math.sin(h / 2), 0, Math.cos(h / 2)]) }
   console.log('rise level/up', p.rise(150).toFixed(2), up.rise(150).toFixed(2), 'twist', tw.twist(200).toFixed(0)); assert(Math.abs(p.rise(150)) < .1 && up.rise(150) > .9 && Math.abs(tw.twist(200)) > 25) }

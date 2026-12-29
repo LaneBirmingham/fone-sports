@@ -11,10 +11,10 @@ const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), n = s.
 export class Detector {
   /** this player's usual top speed, deg/s */
   ref = 1000
-  /** the last few, starting from what's usual for people, so one faint or furious practice swing doesn't decide how hard the next is */ private peaks = [1000]; private dir: Vec = [0, 0, 0]
+  /** the last few, starting from what's usual for people, so one faint or furious practice swing doesn't decide how hard the next is */ private peaks = [1000]; /** how fast their real swings are, without that start: what tells a backswing from a swing */ private own = 1000; private seen = 0; private dir: Vec = [0, 0, 0]
   /** a movement like a swing but too small to count has just ended: when it was fastest, else 0 */ weak = 0; private low = 0; private tLow = 0
   private live = false; private peak = 0; private tFire = -1e9; private tPeak = 0; private at: Vec = [0, 0, 0]; private prev = 0
-  get on() { return Math.min(620, Math.max(400, this.ref * .45)) }
+  get on() { return Math.min(620, Math.max(400, this.own * .45)) }
 
   /** t ms, gyro deg/s, |acceleration without gravity| m/s². held: a thumb is on the screen */
   push(t: number, g: Vec, a: number, held = true): SwingEvent | null {
@@ -25,7 +25,7 @@ export class Detector {
       // Without a thumb down nothing is consumed, so a stray wave can't swallow the real swing after it.
       if (!held || m < this.on || m <= was || a < 14 || t - this.tFire < 380) return null
       const along = (g[0] * this.dir[0] + g[1] * this.dir[1] + g[2] * this.dir[2]) / (m * (len(this.dir) || 1))
-      if (this.peaks.length > 1 && along < -.45 && m < this.ref * .7) return null // a big backswing
+      if (this.peaks.length > 1 && along < -.45 && m < this.own * .7) return null // a big backswing
       this.live = true; this.low = 0; this.tFire = t; this.peak = m; this.tPeak = t; this.at = g
       return { type: 'swing', t, w: m }
     }
@@ -38,8 +38,9 @@ export class Detector {
   }
   private learn() {
     if (this.peak < 480) return
-    this.peaks.push(this.peak); if (this.peaks.length > 7) this.peaks.shift()
+    this.peaks.push(this.peak); this.seen++; if (this.peaks.length > 7) this.peaks.shift()
     const mid = median(this.peaks); this.ref = median(this.peaks.filter(p => p > mid * .62)) // a backswing that slipped in early isn't a swing. Not measured from the fastest: one wild whip would leave every usual swing after it with no power at all
+    const mine = this.peaks.slice(this.seen < 7 ? 1 : 0), top = Math.max(...mine); this.own = median(mine.filter(p => p > top * .62))
     for (let i = 0; i < 3; i++) this.dir[i] = this.dir[i] * .7 + this.at[i] / this.peak * .3
   }
 }

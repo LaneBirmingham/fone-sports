@@ -19,7 +19,7 @@ export type CricketEvent =
 
 export const PITCH = { bat: 5.1, bin: 6.4, crease: -4.3, release: -4.0 }
 /** how far from the perfect moment still counts: letting go, hitting, catching. A swing before SOON is a practice one. */
-export const WINDOW = { bowl: 234, bat: 225, tap: 190 }
+export const WINDOW = { bowl: 234, bat: 250, tap: 190 }
 const SOON = 520, RUN = 1650, CONTACT: P3 = [.12, .74, PITCH.bat], CATCH = WINDOW.tap, LOCALS = ['Davo', 'Nan', 'Shaz', 'Uncle Baz']
 /** taps this long before a catch or less count as hammering */ const BUSY = 1000
 /** who keeps missing gets longer to hit it: how much, after none, one, two and three misses */ const KIND = [1, 1, 1.35, 1.7]
@@ -41,7 +41,7 @@ export class Cricket {
   /** when the bowler's arm should come over, and when the ball should be hit */
   tr = 0; tc = 0; swungAt = -1e9; bowledAt = -1e9; shotAngle = 0; hitAt = 0; runs = 0; runT = 0; chance: { f: Fielder; t: number; bounce: boolean; /** the tap nearest the moment, ms from it */ tap: number | null; /** taps in the last moments: who hammers away has to be luckier */ taps: number } | null = null
   dog = { x: 9.4, z: 3.2, awake: false, chase: null as null | { fx: number; fz: number; x: number; z: number; t0: number; t1: number; via: Spot | null }, has: 0 }
-  until = 0; private segs: Seg[] = []; private path: Sample[] = []; private queue: { t: number; f: () => void }[] = []; /** the bowler's swing, once it has come in */ arm: { n: number; at: number; e: number; power: number; sure: boolean } | null = null; private lx = 0; /** how forgiving the timing is, for newcomers */ easy = 1; private last: Ball[] = []; private carrier: { from: number; f?: Fielder; dog?: boolean } | null = null; private thrown: { t0: number; t1: number; a: P3 } | null = null
+  until = 0; /** how fast this ball was bowled */ kmh = 0; private segs: Seg[] = []; private path: Sample[] = []; private queue: { t: number; f: () => void }[] = []; /** the bowler's swing, once it has come in */ arm: { n: number; at: number; e: number; power: number; sure: boolean } | null = null; private lx = 0; /** how forgiving the timing is, for newcomers */ easy = 1; private last: Ball[] = []; private carrier: { from: number; f?: Fielder; dog?: boolean } | null = null; private thrown: { t0: number; t1: number; a: P3 } | null = null
   /** the swing on its way: at is when it meets the ball, at p */ bat: Bat | null = null; private bot: { at: number; e: number; power: number; rise: number } | null = null; /** when a ball left alone reaches the bin */ binAt = 0; private resolved = false; private bounced = false; private rises = new Map<string, number[]>()
   /** people whose phone has gone, and the local each one's body is lent to until the ball after it's back */ private gone = new Set<string>(); subs = new Map<string, string>(); private recast = false; private auto = false
   /** somebody with a phone is bowling this one, not a local in their place */ get bowls() { return !!this.bowler && (!this.auto || !!this.arm) }
@@ -132,14 +132,14 @@ export class Cricket {
     const off = (1 - acc) * (this.rnd() - .5) * 1.5, turn = ball === 'spin' && !full ? (this.rnd() < .5 ? -1 : 1) * lerp(.3, .75, acc) : 0
     this.lx = clamp((this.rnd() - .5) * .5 + off, -1.15, 1.15); this.easy = Math.min(1.75, (full ? 1.45 : ball === 'spin' ? 1.2 : ball === 'slow' ? 1.25 : 1) /* a slower ball draws the swing out early, which nobody's habits make up for */ * KIND[this.misses.get(this.batter.id ?? '') ?? 0])
     const h = full ? .85 : ball === 'quick' ? lerp(.62, .82, this.rnd()) : .66, a: P3 = [-.5, 2.1, PITCH.release], dz = PITCH.bat - a[2]
-    const go = (p: number) => {
+    const go = (p: number) => { if (ball === 'quick' && !full) this.kmh = Math.round(lerp(92, 138, p))
       const total = full ? 1500 : ball === 'quick' ? lerp(1330, 900, p) : ball === 'spin' ? 1480 : 1690
       if (full) this.segs = [this.arc(t, a, [this.lx, h, PITCH.bat], total, 2.35)]
       else { const k = ball === 'quick' ? .68 : .6, bx: P3 = [this.lx - turn, .07, a[2] + dz * k], T1 = total * k; this.segs = [this.arc(t, a, bx, T1, ball === 'quick' ? 2.0 : 2.6), this.arc(t + T1, bx, [this.lx, h, PITCH.bat], total - T1, h * .8)] }
       this.tc = t + total; const s = this.segs.at(-1)!; this.binAt = this.tc + (PITCH.bin - PITCH.bat) / s.v[2] * 1000
     }
     go(p); this.sent = arm && !arm.sure ? { n: arm.n, go } : null; this.fooled = full || ball !== 'quick' ? 250 : 0; this.phase = 'flight'; this.bat = null; this.bounced = false; this.bowledAt = t; this.arm = null
-    this.emit({ type: 'release', ball, kmh: Math.round(full ? 58 : ball === 'quick' ? lerp(92, 138, p) : ball === 'spin' ? 68 + this.rnd() * 10 : 74 + this.rnd() * 6), full, acc, e })
+    if (full || ball !== 'quick') this.kmh = Math.round(full ? 58 : ball === 'spin' ? 68 + this.rnd() * 10 : 74 + this.rnd() * 6); this.emit({ type: 'release', ball, kmh: this.kmh, full, acc, e })
     if (!this.human(this.batter.id)) this.guess(bot ? p : arm?.power ?? .1, full)
   }
   /** Uncle Baz, or whoever bats for an absent friend, reads the same ball better every time he sees it */
