@@ -32,16 +32,18 @@
   const begin = async (g, key, seed = 7) => { plan = []; k = 0; M.seed(seed); if (seed === 7) M.rows = []; at = { T: -1e9, id: '' }; if (g === 'lobby') { fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); return } fs.key('l'); for (let i = 0; i < 40; i++) M.step(33.3); fs.key(key); for (let i = 0; i < 60; i++) { M.step(33.3); if (i % 4 === 0) await new Promise(f => setTimeout(f, i < 40 ? 4 : 1)) } for (let i = 0; i < 200 && !fs.how; i++) { await new Promise(f => setTimeout(f, 20)); M.step(33.3) } fs.key('s'); for (let i = 0; i < 80 && fs.mode !== 'play'; i++) { M.step(16.7); await new Promise(f => setTimeout(f, 5)) } M.seed(seed) }
   M.begin = begin
   const LONG = { lobby: 8, cricket: 150, bowling: 75, tennis: 80, golf: 90, crokinole: 70 }
-  M.run = async (g, key, hz, late) => {
+  /** cricket: how far the bowler's hand is from the ball in the first picture of its flight, metres, at worst */ M.miss = 0; let phase = ''
+  const release = () => { const v = fs.view, C = v?.C, now = C && !v.rep ? C.phase : ''; if (now === 'flight' && phase === 'runup') { const h = M.bowler(v).hand, b = C.ballAt(C.bowledAt); M.miss = Math.max(M.miss, Math.hypot(h.x - b[0], h.y - b[1], h.z - b[2])) } phase = now }
+  M.run = async (g, key, hz, late) => { M.miss = 0; phase = ''
     await begin(g, key); M.on = true; const end = M.now() + LONG[g] * 1000; let i = 0, seed = 7
-    while (M.now() < end) { if (g !== 'lobby' && fs.mode !== 'play') { M.on = false; await begin(g, key, ++seed); M.on = true } M.step(late && (i * 7 + 3) % 41 === 0 ? 50 + i * 13 % 50 : 1000 / hz) /* late: now and then a picture that took 50 to 100 ms */; if (++i % 60 === 0) await new Promise(f => setTimeout(f, 0)) } M.on = false; return M.sum()
+    while (M.now() < end) { if (g !== 'lobby' && fs.mode !== 'play') { M.on = false; await begin(g, key, ++seed); M.on = true } M.step(late && (i * 7 + 3) % 41 === 0 ? 50 + i * 13 % 50 : 1000 / hz) /* late: now and then a picture that took 50 to 100 ms */; release(); if (++i % 60 === 0) await new Promise(f => setTimeout(f, 0)) } M.on = false; return M.sum()
   }
   const top = (a, f, n = 1) => [...a].sort((x, y) => f(y) - f(x)).slice(0, n)
   M.sum = () => {
     const by = {}, worst = [], sum = { pictures: M.rows.length }, F = OF; for (const r of M.rows) (by[r.act] ??= []).push(r)
     const LIM = { slide: .4, flip: 60, stretch: .02, deepArm: .08, deepHeld: .06, off: .05, under: .05, hip: 2.2, chest: 2.6, head: 3, hand0: 9, hand1: 9, elbow0: 7, elbow1: 7, knee0: 6, knee1: 6, foot0: 8, foot1: 8, tip: 22 }
     for (const [k, f] of Object.entries(F)) { const n = M.rows.filter(r => f(r) > LIM[k]), t = top(M.rows, f)[0]; sum[k] = [+f(t).toFixed(2), n.length]; const acts = Object.entries(by).map(([a, rs]) => { const b = rs.filter(r => f(r) > LIM[k]), w = top(rs, f)[0]; return [a, b.length, rs.length, f(w), w] }).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 7); if (acts.length) worst.push(k.padEnd(9) + acts.map(([a, n, m, x, w]) => `${a || '-'} ${n}/${m} max ${x.toFixed(2)} @${w.who} ${Math.round(w.t)}`).join(' | ')) }
-    return { sum, worst }
+    return { sum, worst, miss: M.miss }
   }
 const OF = { slide: r => r.slide, flip: r => r.flip, stretch: r => r.stretch, deepArm: r => r.deep.arm, deepHeld: r => r.deep.held, off: r => r.off, under: r => r.under }; for (const p of ['hip', 'chest', 'head', 'hand0', 'hand1', 'elbow0', 'elbow1', 'knee0', 'knee1', 'foot0', 'foot1', 'tip']) OF[p] = r => r.a[p] ?? 0
   M.dump = (part, act, nth) => { const f = OF[part], a = M.rows.filter(r => (r.act || '-').startsWith(act)).sort((a, b) => f(b) - f(a)), far = []; for (const r of a) if (!far.some(q => q.who === r.who && Math.abs(q.t - r.t) < 700)) { far.push(r); if (far.length > nth) break } const w = far[nth]; return !w ? [] : M.rows.filter(r => r.who === w.who && Math.abs(r.t - w.t) < 180).map(r => `${r === w ? '>' : ' '}${r.who} ${Math.round(r.t)} ${r.act.padEnd(9)} moved ${r.moved.toFixed(1)} at ${r.at[0].toFixed(2)},${r.at[2].toFixed(2)} yaw ${r.yaw.toFixed(2)} ` + ['hip', 'chest', 'hand0', 'hand1', 'foot0', 'foot1'].map(k => `${k} ${r.L[k].map(n => n.toFixed(2))}`).join(' ') + ` ${part} ${f(r).toFixed(2)} slide ${r.slide.toFixed(1)}`) }

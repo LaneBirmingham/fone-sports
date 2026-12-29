@@ -103,7 +103,7 @@ export class Person {
         else { if (!f.air) { f.air = true; f.k0 = 0; f.fx = f.x; f.fz = f.z; f.fy = 0; f.fyaw = f.yaw } f.n = n; const q = clamp((k - f.k0) / (1 - f.k0), 0, 1), e = q * q * (3 - 2 * q); f.x = lerp(f.fx, X, e); f.z = lerp(f.fz, Z, e); f.y = f.fy * (1 - e) + up.up * Math.min(1, q * 4 + (f.k0 ? 0 : 1)); f.yaw = f.fyaw + Math.atan2(Math.sin(ty - f.fyaw), Math.cos(ty - f.fyaw)) * e }
         f.k = 1; f.rx = f.ry = f.rz = 0
       } else {
-        const up = o.free || L[1] > .04, a = up ? yaw : yaw + left /* the feet lead a turn */, ca = Math.cos(a), sa = Math.sin(a), tx = o.x + L[0] * ca + L[2] * sa, tz = o.z - L[0] * sa + L[2] * ca, ty = a + k0 * .2 + p.tw[0] * .4
+        const up = o.free || L[1] > .04, a = up ? yaw : yaw + left /* the feet lead a turn */, ca = Math.cos(a), sa = Math.sin(a), own = o.free ? 1 : 0 /* where they were told to stand, not where the body's weight has got to */, tx = o.x - D[0].x * own + L[0] * ca + L[2] * sa, tz = o.z - D[1].x * own - L[0] * sa + L[2] * ca, ty = a + k0 * .2 + p.tw[0] * .4
         if (fresh || up) { if (f.mode !== 'pose' && !fresh && f.mode) { f.rx = f.x - tx; f.ry = f.y - L[1]; f.rz = f.z - tz; f.fyaw = f.yaw - ty; f.fyaw = Math.atan2(Math.sin(f.fyaw), Math.cos(f.fyaw)) } else if (fresh) f.rx = f.ry = f.rz = f.fyaw = 0; f.mode = 'pose'; if (!fresh) { f.rx *= rest; f.ry *= rest; f.rz *= rest; f.fyaw *= rest } f.x = tx + f.rx; f.z = tz + f.rz; f.y = Math.max(0, L[1] + f.ry); f.yaw = ty + f.fyaw; f.k = 1 }
         else {
           const d = Math.hypot(tx - f.x, tz - f.z), dy = Math.abs(Math.atan2(Math.sin(ty - f.yaw), Math.cos(ty - f.yaw))), begin = (ms: number) => { f.k = 0; f.fx = f.x; f.fz = f.z; f.fy = f.y; f.fyaw = f.yaw; f.ms = ms }

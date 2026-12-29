@@ -24,7 +24,7 @@ const LINES: Record<string, string[]> = {
 /** an even start and stop over the first and last part of the way, f 0 to 1 */
 const trot = (f: number, a: number) => (f < a ? f * f / 2 / a : f > 1 - a ? 1 - a - (1 - f) ** 2 / 2 / a : f - a / 2) / (1 - a)
 /** where a bowler's feet go: ms from the ball leaving the hand, how high, how far down the yard */
-const STRIDE: ['fr' | 'fl', number[][]][] = [['fr', [[-400, .16, -6.3], [-300, .2, -5.75], [-185, 0, -5.1], [-25, .01, -5.1], [110, .34, -4.4], [260, 0, -3.5], [600, 0, -3.5]]], ['fl', [[-400, .05, -5.95], [-250, .36, -5.2], [-75, 0, -4.17], [275, 0, -4.17], [380, .14, -3.7], [500, 0, -3.35], [600, 0, -3.35]]]]
+const STRIDE: ['fr' | 'fl', number[][]][] = [['fr', [[-400, .16, -6.3], [-300, .2, -5.75], [-185, 0, -5.1], [-75, .01, -5.1], [85, .34, -4.4], [260, 0, -3.5], [600, 0, -3.5]]], ['fl', [[-400, .05, -5.95], [-250, .36, -5.2], [-75, 0, -4.17], [275, 0, -4.17], [380, .14, -3.7], [500, 0, -3.35], [600, 0, -3.35]]]]
 
 export class CricketView implements Sport {
   private C: Cricket; private dog: Dog; private hist: { s: string; c: string }[] = []; private kmh = 0; private kmhT = -1e9; private lidT = -1e9; private bow = { x: 1, z: -6 }; private batAt = { x: STAND.x, z: STAND.z }; private last = new Map<Person, { x: number; z: number; v: number }>()
@@ -153,14 +153,14 @@ export class CricketView implements Sport {
       if (!live && fly < -1e3) { const tap = Math.max(0, Math.sin(t / 230)) * (Math.sin(t / 1500) > .2 ? 1 : 0); pose.rk = [-.1 - tap * .22, -1, .16]; pose.hr[1] += tap * .03 } // tapping the crease
       show = live; act = 'ready'; face = C.phase === 'break' ? 'calm' : 'focus'; look ??= [this.bow.x, 1.5, this.bow.z]
     }
-    bat.set({ x: this.batAt.x, z: this.batAt.z, yaw, pose, dt, snap, live: show, act, two, face, look, hit, low, within: 1.3 }); if (swinging && su > -90 && su < 190) bat.trace(.34, .84, (a, b) => S.streak(a, b)); if (!show && !swinging) this.lifted = 0
+    bat.set({ x: this.batAt.x, z: this.batAt.z, yaw, pose, dt, snap, live: show, act, two, face, look, hit, low, within: 1.3 }); if (swinging && su > -90 && su < 190) bat.trace(.34, .84, (a, b) => S.streak(a, b)); if (act !== 'ready') this.lifted = 0
 
     // ---- bowler and fielders
     C.fielders.forEach((f, i) => {
       const p = this.bodyOf(f.name); if (used.has(p)) return; used.add(p); let fx = f.x, fz = f.z, pose: Pose = POSE.rest, yaw = Math.atan2(-f.x, PITCH.bat - f.z), snap = false, act = '', face: Face = 'calm', free = false, carry = false, hit = null as { p: P3; at: number; w: number } | null, look: P3 | null = ball, low = 0; const mine = holder === f, since = C.bowledAt > 0 && !before ? t - C.bowledAt : 1e9
       p.hold('none')
       // The run-up, in ms from the ball leaving the hand. A late arm slows on its way to the top, and never stops there.
-      const arm = C.arm, raw = t - C.tr - (C.bowler ? 85 : 0) /* a phone's arm is always heard a little late, so the run-up allows for it */; if (!i) { const u = this.bu; if (C.phase === 'break') this.bu = -1e9; else if (C.phase !== 'runup') this.bu = u < since ? Math.min(since, u + dt * 2.2) : u + dt * .5; else if (!C.bowler) this.bu = Math.min(raw, 0); else if (arm && u > -1e4) this.bu = Math.max(u, Math.min(0, u + dt * -u / Math.max(dt, Math.max(arm.at, C.tr) + 30 - t + dt))); else this.bu = Math.max(u, raw < -170 ? raw : -170 + 95 * (1 - Math.exp((-170 - raw) / 95))) }
+      const arm = C.arm, raw = t - C.tr - (C.bowler ? 85 : 0) /* a phone's arm is always heard a little late, so the run-up allows for it */; if (!i) { const u = this.bu; if (C.phase === 'break') this.bu = -1e9; else if (C.phase !== 'runup') this.bu = u < since - 200 /* the picture stood still for a while */ ? since : u < since ? Math.min(since, u + dt * 2.2) : u + dt * .5; else if (!C.bowler) this.bu = Math.min(raw, 0); else if (arm && u > -1e4) this.bu = Math.max(u, Math.min(0, u + dt * -u / Math.max(dt, Math.max(arm.at, C.tr) + 30 - t + dt))); else this.bu = Math.max(u, raw < -170 ? raw : -170 + 95 * (1 - Math.exp((-170 - raw) / 95))) }
       const bu = i ? 1e9 : this.bu
       if (i === 0) {
         if (before || since < 1150) {
@@ -171,7 +171,7 @@ export class CricketView implements Sport {
       }
       const s = this.speed(p, fx, fz, dt), dist = ball ? Math.hypot(ball[0] - fx, ball[2] - fz) : 99, toBall = ball ? Math.atan2(ball[0] - fx, ball[2] - fz) : yaw, tu = t - this.pickT - 430, cu = t - f.by - 60
       /** bending down to a ball that's nearly there */ const dip = f.job === 'chase' && C.phase === 'play' && ball && !mine ? ease((t - f.by + 330) / 300) * clamp((4.5 - dist) / 1.5, 0, 1) : 0
-      if (bu > -400 && bu < 520) { pose = mix(clip(DELIVERY, bu), POSE.rest, 0); yaw = 0; free = true; act = 'bowl'; face = 'effort'; look = [0, 1, PITCH.bat]
+      if (bu > -400 && bu < 520) { pose = mix(clip(DELIVERY, bu), POSE.rest, 0); yaw = 0; free = true; snap = bu > -330 /* the arm is where the clock says, or the ball would leave before the hand is up */; act = 'bowl'; face = 'effort'; look = [0, 1, PITCH.bat]
         for (const [n, keys] of STRIDE) { const [y, z] = track(keys, bu); pose[n] = [pose[n][0], y, z - fz] }
         hit = { p: [-.5, 2.03, PITCH.release], at: -1, w: bu < 0 ? ease((bu + 80) / 80) : ease(1 - bu / 70) } }
       else if (mine && this.catchT > 0) { const k = t - this.catchT; if (k < 420) { pose = tweak(POSE.take, { hip: [0, -.05 * ease(k / 160), 0], hr: [0, -.16 * ease(k / 160), -.06], hl: [0, -.16 * ease(k / 160), -.06] }); act = 'took'; face = 'ooh' } else { pose = jump(POSE.cheer, k - 420); act = 'mine'; face = 'grin'; yaw = .1; look = null } }

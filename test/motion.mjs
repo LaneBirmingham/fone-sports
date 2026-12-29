@@ -27,7 +27,7 @@ for (const g of games) {
   if (process.env.DUMP) for (const d of process.env.DUMP.split(',')) { const [part, act, nth = 0] = d.split(':'); console.log(d); for (const l of await tv.evaluate(a => motion.dump(...a), [part, act, +nth])) console.log('  ', l) }
 }
 if (!FILM) for (const [g, r] of Object.entries(out)) {
-  const n = r.sum.pictures, over = Object.entries({ stretch: 0, under: 0, ...MOST[g] }).flatMap(([k, most]) => { const per = r.sum[k][1] * 1000 / n; return per > most ? [`${k} ${per.toFixed(1)} in a thousand, no more than ${most}`] : [] }); if (n < 500) over.push(`only ${n} pictures`)
+  const n = r.sum.pictures, over = Object.entries({ stretch: 0, under: 0, ...MOST[g] }).flatMap(([k, most]) => { const per = r.sum[k][1] * 1000 / n; return per > most ? [`${k} ${per.toFixed(1)} in a thousand, no more than ${most}`] : [] }); if (n < 500) over.push(`only ${n} pictures`); if (r.miss > .25) over.push(`the ball leaves ${r.miss.toFixed(2)} m from the bowler's hand`)
   console.log(over.length ? 'WRONG' : 'ok', g, over.join('; ')); if (over.length) bad = 1; if (RANK || over.length) console.log(g, JSON.stringify(r.sum)); if (RANK || over.length) for (const l of r.worst) console.log('  ', l)
 }
 if (R.errs.length) { console.log(R.errs.slice(0, 5)); bad = 1 } await R.close(); process.exit(bad)
