@@ -34,7 +34,7 @@ button { font: inherit; font-weight: 700; color: inherit; border: 0; cursor: poi
 }
 
 #wear { flex: 1; min-height: 0; display: grid; grid-template-rows: auto 1fr auto; margin: 0 14px; border-radius: 28px; background: #fffdf6; color: var(--ink); overflow: hidden } #mirror { display: grid; place-items: end center; height: clamp(84px, 17dvh, 150px); background: #f7c58f } #mirror svg { height: 100% }
-#racks { overflow-y: auto; touch-action: pan-y; padding: 4px 16px 12px } #racks h3 { font-size: 14px; margin: 10px 0 5px } #racks div { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 7px } #racks button { height: 48px; border-radius: 14px; background: var(--s, #2b1d1412); padding: 3px; display: grid; place-items: center } #racks svg { height: 42px } #racks [aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: 1px } #racks :disabled { opacity: .22 }
+#racks { overflow-y: auto; touch-action: pan-y; padding: 4px 16px 12px } #racks h3 { font-size: 14px; margin: 10px 0 5px } #racks div { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 7px } #racks button { height: 48px; border-radius: 14px; background: var(--s, #2b1d1412); padding: 3px; box-shadow: inset 0 0 0 1px #2b1d1426; display: grid; place-items: center } #racks svg { height: 42px } #racks [aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: 1px } #racks :disabled { opacity: .22 }
 #wear > button { margin: 10px 16px 14px; min-height: 54px; border-radius: 16px; background: var(--ink); color: #fff; font-size: 19px }
 
 /* Google's own Cast button, big enough to be the thing to press; the small one is in the top row once a TV is on */
